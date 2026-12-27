@@ -129,10 +129,11 @@ export function virtualList(box, { role, label }) {
   box.setAttribute("aria-label", label);
   box.append(inner);
   const roomy = matchMedia("(max-width: 899px), (pointer: coarse)");
-  let rows = [], at = 0, height = 32, selected = null, queued = false;
+  let rows = [], at = 0, height = 32, selected = null, queued = false, pressed = false;
 
   function draw() {
     queued = false;
+    if (pressed) return; // drawn on release: replacing a pressed row would lose its click
     const first = Math.max(0, Math.floor(box.scrollTop / height) - 4);
     const last = Math.min(rows.length, first + Math.ceil((box.clientHeight || 600) / height) + 8);
     const out = [];
@@ -153,7 +154,7 @@ export function virtualList(box, { role, label }) {
       el.style.paddingLeft = `${8 + (r.level || 0) * 16}px`;
       if (i === at) el.classList.add("at");
       if (r.lit) el.classList.add("lit");
-      el.addEventListener("click", (e) => { at = i; draw(); (e.target.closest(".vl-twist") ? r.toggle : r.run)(); });
+      el.addEventListener("click", (e) => { at = i; pressed = false; draw(); (e.target.closest(".vl-twist") ? r.toggle : r.run)(); });
       out.push(el);
     }
     inner.replaceChildren(...out);
@@ -167,6 +168,14 @@ export function virtualList(box, { role, label }) {
     else if (top + height > box.scrollTop + box.clientHeight) box.scrollTop = top + height - box.clientHeight;
   };
   box.addEventListener("scroll", later, { passive: true });
+  box.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest(".vl-row")) return;
+    pressed = true;
+    const end = new AbortController();
+    // the click comes after pointerup, in the same task or the next
+    const release = () => { end.abort(); setTimeout(() => { pressed = false; draw(); }); };
+    for (const type of ["pointerup", "pointercancel"]) addEventListener(type, release, { signal: end.signal });
+  });
   new ResizeObserver(later).observe(box);
   box.addEventListener("keydown", (e) => {
     const r = rows[at];

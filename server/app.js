@@ -16,6 +16,8 @@ const WEB = path.join(here, "..", "web");
 const SHARED = path.join(here, "..", "shared");
 const MAX_JSON = 10 * 1024 * 1024;
 const MAX_UPLOAD = 100 * 1024 * 1024;
+const MAX_IMPORT = 2 * 1024 * 1024 * 1024;
+const ENTRY = path.join(here, "index.js");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
@@ -55,7 +57,13 @@ function csp(html) {
   return `default-src 'none'; script-src 'self' ${hashes.join(" ")}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 }
 
-export function createApp({ vault, ai, port }) {
+// for pasting into a shell
+const quote = (word) =>
+  process.platform === "win32"
+    ? (/^[\w@%+=:,./\\-]+$/.test(word) ? word : `"${word}"`)
+    : (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
+
+export function createApp({ vault, ai, access = ai.access, tracker, chats, port }) {
   const vendor = vendorFiles();
   const clients = new Set();
   let index = null;
@@ -112,13 +120,14 @@ export function createApp({ vault, ai, port }) {
     return body;
   }
 
-  async function upload(req, name) {
+  /** Streams the request body to a temporary file and hands that to `use`. */
+  async function upload(req, max, tooBig, use) {
     const tmp = vault.tempFile();
     let size = 0;
     const limit = new Transform({
       transform(chunk, _, done) {
         size += chunk.length;
-        done(size > MAX_UPLOAD ? fail(413, "Files can be at most 100 MB.") : null, chunk);
+        done(size > max ? fail(413, tooBig) : null, chunk);
       },
     });
     try {
@@ -127,7 +136,7 @@ export function createApp({ vault, ai, port }) {
       req.on("error", (error) => limit.destroy(error));
       req.pipe(limit);
       await out;
-      return vault.addRaw(name, { tmp });
+      return await use(tmp);
     } finally {
       req.unpipe();
       req.resume();
@@ -143,8 +152,49 @@ export function createApp({ vault, ai, port }) {
     return { jobs: ai.enqueue(kind, body.paths) };
   };
 
+  const recorder = () => {
+    if (!tracker) throw fail(422, "Recording is not available on this computer.");
+    return tracker;
+  };
+
+  const reader = () => {
+    if (!chats) throw fail(422, "Importing chats is not available here.");
+    return chats;
+  };
+
   const routes = {
-    "GET /api/state": () => ({ vault: vault.name, ...vault.state(), jobs: ai.jobs(), ai: ai.info }),
+    "GET /api/history": ({ query }) => vault.versions(query.get("path")),
+    "GET /api/history/version": ({ query }) => vault.version(query.get("path"), query.get("id")),
+    "GET /api/chats": () => reader().state(),
+    "PUT /api/chats": ({ body }) => reader().set(body),
+    "POST /api/chats/import": ({ req }) => {
+      reader();
+      return upload(req, MAX_IMPORT, "Exports can be at most 2 GB.", (tmp) => chats.importFile(tmp));
+    },
+    "GET /api/assistants": () => {
+      const args = [ENTRY, "mcp", vault.root];
+      return {
+        command: `claude mcp add --scope user nexus -- ${[process.execPath, ...args].map(quote).join(" ")}`,
+        config: { mcpServers: { nexus: { command: process.execPath, args } } },
+      };
+    },
+    "GET /api/state": () => ({ vault: vault.name, ...vault.state(), jobs: ai.jobs(), ai: ai.info, access: access.get(), tracker: tracker?.state() ?? null }),
+    "PUT /api/access": ({ body }) => {
+      access.set(body);
+      send("state", {});
+      return access.get();
+    },
+    "PUT /api/tracker": async ({ body }) => {
+      await recorder().set(body);
+      return tracker.state();
+    },
+    "POST /api/tracker/permission": async () => (await recorder().openSettings(), {}),
+    "DELETE /api/tracker/log": async () => {
+      await recorder().clear();
+      vault.scan();
+      send("state", {});
+      return {};
+    },
     "GET /api/note": ({ query }) => vault.get(query.get("path")),
     "PUT /api/note": ({ body }) => vault.get(vault.save(body.path, body.text, body.version)),
     "POST /api/note": ({ body }) => {
@@ -163,7 +213,8 @@ export function createApp({ vault, ai, port }) {
     "GET /api/search": ({ query }) => vault.search(query.get("q") ?? ""),
     "POST /api/raw": async ({ req, query }) => {
       if (!query.get("name")) throw fail(400, "The file needs a name.");
-      return [201, await upload(req, query.get("name"))];
+      const name = query.get("name");
+      return [201, await upload(req, MAX_UPLOAD, "Files can be at most 100 MB.", (tmp) => vault.addRaw(name, { tmp }))];
     },
     "POST /api/raw/link": ({ body }) => {
       let url;
@@ -255,7 +306,7 @@ export function createApp({ vault, ai, port }) {
       if (pathname === "/api/ask" && req.method === "POST") return answer(req, res);
       const route = routes[`${req.method} ${pathname}`];
       if (!route) throw fail(404, "Not found.");
-      const body = req.method === "GET" || req.method === "DELETE" || pathname === "/api/raw" ? {} : await readJSON(req);
+      const body = req.method === "GET" || req.method === "DELETE" || pathname === "/api/raw" || pathname === "/api/chats/import" ? {} : await readJSON(req);
       const out = await route({ req, query, body });
       return Array.isArray(out) && typeof out[0] === "number" ? json(req, res, ...out) : json(req, res, 200, out);
     }

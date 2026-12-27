@@ -1,6 +1,7 @@
 // Raw items: adding (drop, pick, paste), listing, digesting, and the consent gate for every AI call.
 import { store, on, emit, api, pref, refresh, rawUrl, enc, plural } from "./core.js";
 import { $, h, icon, iconBtn, dialog, toast, fail } from "./ui.js";
+import { allows, openAccess } from "./access.js";
 
 const KINDS = [["link", "Links"], ["pdf", "PDFs"], ["image", "Images"], ["text", "Text"], ["file", "Files"]];
 const PAGE = 100;
@@ -30,7 +31,7 @@ export async function consent(asking = false) {
     title: "Send to Anthropic?",
     body: [
       h("p", {}, asking
-        ? `Your question goes to Anthropic, ${via}, with a short list of all your notes (title, folder, tags and first words). The notes that may answer it are then sent whole.`
+        ? `Your question goes to Anthropic, ${via}, with a short list of the notes in the sections you allow (title, folder, tags and first words). The notes that may answer it are then sent whole, and a very long day of the Activity log is cut down first. Nothing from other sections is listed or sent.`
         : `What you choose goes to Anthropic, ${via}. For most files that is their text. Images and scanned PDFs are sent whole.`),
       h("p.muted", {}, asking
         ? `Choosing notes uses ${sortModel}. Answering uses ${writeModel}. Nothing is sent until you press a button like this one.`
@@ -51,7 +52,11 @@ export async function runJobs(url, body) {
     await refresh();
   } catch (e) { fail(e); }
 }
-export const digest = (paths) => paths.length ? runJobs("/api/digest", { paths }) : toast("Nothing to digest");
+export function digest(paths) {
+  if (!paths.length) return toast("Nothing to digest");
+  if (!allows("raw")) return toast("AI is not allowed to read the stomach", { label: "Change access", run: openAccess });
+  return runJobs("/api/digest", { paths });
+}
 export const digestAll = () => digest(pending().map((r) => r.path));
 
 function upload(file) {
@@ -101,7 +106,7 @@ export async function addText(value) {
   await refresh();
 }
 
-const size = (n) => n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} kB` : `${(n / 1e6).toFixed(1)} MB`;
+export const size = (n) => n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} kB` : `${(n / 1e6).toFixed(1)} MB`;
 const domain = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } };
 
 async function remove(raw) {

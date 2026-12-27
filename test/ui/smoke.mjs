@@ -8,9 +8,10 @@ import * as playwright from "playwright";
 import { createVault } from "../../server/vault.js";
 import { createApp } from "../../server/app.js";
 import { createAI } from "../../server/ai.js";
+import { createChats } from "../../server/chats.js";
 
 const name = process.env.BROWSER || "chromium";
-setTimeout(() => { console.log("FAIL the run took over 60 s"); process.exit(1); }, 60_000).unref();
+setTimeout(() => { console.log("FAIL the run took over 90 s"); process.exit(1); }, 90_000).unref();
 
 const dir = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-ui-"))), "vault");
 fs.cpSync(fileURLToPath(new URL("../../examples/vault", import.meta.url)), dir, { recursive: true });
@@ -32,7 +33,19 @@ const provider = {
 const vault = createVault(dir);
 let server;
 const ai = createAI({ vault, provider, emit: (e, d) => server.broadcast(e, d) });
-server = createApp({ vault, ai, port: 0 });
+let cleared = 0;
+const recording = { supported: true, on: false, screenText: false, safariPages: false, ignore: [], permission: false, error: null, folder: "Activity log", today: null };
+const tracker = {
+  state: () => ({ ...recording }),
+  set: (change) => (Object.assign(recording, change), recording),
+  openSettings: () => {},
+  clear: () => void cleared++,
+};
+// An empty home, so that the real conversations of whoever runs this stay unread.
+const home = path.join(path.dirname(dir), "home");
+fs.mkdirSync(home);
+const chats = createChats({ vault, home, configDir: path.join(home, ".nexus") });
+server = createApp({ vault, ai, tracker, chats, port: 0 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 vault.watch();
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -131,6 +144,18 @@ await flow("open a note from the list", async () => {
   await until("the note title", async () => (await page.textContent("#note .title h2")) === title);
 });
 
+await flow("a click survives the list redrawing under it", async () => {
+  const row = page.locator("#list .vl-row:not([aria-expanded])").nth(1);
+  const title = await row.getAttribute("title");
+  const box = await row.boundingBox();
+  await page.mouse.move(box.x + 40, box.y + 10);
+  await page.mouse.down();
+  await Promise.all([page.waitForResponse("**/api/state"), server.broadcast("state", {})]);
+  await new Promise((done) => setTimeout(done, 200)); // time for the redraw that must not happen yet
+  await page.mouse.up();
+  await until("the note title", async () => (await page.textContent("#note .title h2")) === title);
+});
+
 await flow("edit and autosave reaches disk", async () => {
   await edit("Weekly rhythm.md");
   await page.keyboard.type(" zebrafinch");
@@ -196,7 +221,7 @@ await flow("paste a link and text into the stomach", async () => {
   await page.click("#tab-stomach");
   await page.fill("#add-text", `${base}/`); // our own page, so digesting needs no internet
   await page.press("#add-text", "Enter");
-  await until("the link file", () => fs.readdirSync(path.join(dir, "raw/links"), { recursive: false }).length === 1);
+  await until("the link file", () => has("raw/links") && fs.readdirSync(path.join(dir, "raw/links"), { recursive: false }).length === 1);
   await page.evaluate(() => {
     document.activeElement.blur();
     // A plain event: not every engine lets a script fill in ClipboardEvent.clipboardData.
@@ -265,6 +290,120 @@ await flow("ask through the palette, open a source, go back", async () => {
   await page.locator("#note").waitFor({ state: "hidden" });
 });
 
+const saved = () => JSON.parse(read(".nexus/access.json"));
+
+await flow("choose what AI can read", async () => {
+  await page.click("#tab-notes");
+  await page.click("#access-btn");
+  await page.getByRole("checkbox", { name: /^Activity log/ }).waitFor();
+  assert.equal(await page.getByRole("checkbox", { name: /^Activity log/ }).isChecked(), false);
+  await page.getByRole("checkbox", { name: /^Kitchen/ }).uncheck();
+  await page.click('dialog button:has-text("Save")');
+  await until("the saved access", () => has(".nexus/access.json") && saved().sections.Kitchen === false);
+  await page.locator("#access-btn", { hasText: /AI reads \d+ of \d+ sections/ }).waitFor();
+  const note = vault.state().notes.find((n) => n.folder === "Kitchen");
+  await open(note.path);
+  await menuItem("Sort with AI");
+  await page.click('dialog button:has-text("Change access")');
+  await page.click('dialog button:has-text("All")');
+  await page.click('dialog button:has-text("Save")');
+  await page.locator("#access-btn", { hasText: "AI reads all sections" }).waitFor();
+});
+
+await flow("bring in a ChatGPT export", async () => {
+  const at = 1_700_000_000;
+  const said = (id, parent, role, text, children) => [id, { parent, children, message: { author: { role }, create_time: at, content: { content_type: "text", parts: [text] } } }];
+  const talk = {
+    conversation_id: "smoke-1", title: "Sourdough smoke", create_time: at, current_node: "b",
+    mapping: { root: { children: ["a"] }, ...Object.fromEntries([said("a", "root", "user", "How long do I proof it?", ["b"]), said("b", "a", "assistant", "Until it has grown by half.", [])]) },
+  };
+  await page.click("#tab-stomach");
+  await page.click('#add-raw button:has-text("Bring in chats")');
+  await page.getByRole("switch", { name: /^Claude Code 0 conversations found/ }).waitFor();
+  const file = { name: "conversations.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify([talk])) };
+  await page.setInputFiles('dialog input[type="file"]', file);
+  await page.locator("dialog [role=status]", { hasText: "Added 1 chat from ChatGPT." }).waitFor();
+  await page.click('dialog button:has-text("Close")');
+  await until("focus back on the opener", () => page.evaluate(() => document.activeElement.textContent === "Bring in chats"));
+  const note = () => vault.state().notes.find((n) => n.path.startsWith("Chats/ChatGPT/"));
+  await until("the chat note", () => !!note());
+  await open(note().path);
+  await page.locator("#note .source", { hasText: /^Written .*2023/ }).waitFor();
+  await page.locator("#note .md", { hasText: "Until it has grown by half." }).waitFor();
+  // Closed while the server is still reading: the result comes as a toast.
+  await page.route("**/api/chats/import*", async (route) => { await new Promise((done) => setTimeout(done, 500)); await route.continue(); });
+  await page.click('#add-raw button:has-text("Bring in chats")');
+  await page.setInputFiles('dialog input[type="file"]', file);
+  await page.click('dialog button:has-text("Close")');
+  await page.locator(".toast", { hasText: "No new chats from ChatGPT. 1 was already here." }).waitFor();
+  await page.unroute("**/api/chats/import*");
+});
+
+await flow("open older versions and bring one back", async () => {
+  await edit("Who helps me.md");
+  const before = read("Who helps me.md");
+  await page.keyboard.type(" numbat");
+  await until("the edit on disk", () => read("Who helps me.md").includes("numbat"));
+  await menuItem("Older versions");
+  await page.locator("dialog .version-text").waitFor();
+  await page.locator("dialog [role=status]", { hasText: "Showing the version from" }).waitFor();
+  await page.click('dialog button:has-text("Bring this one back")');
+  await until("the old text on disk", () => read("Who helps me.md") === before);
+  await until("the old text in the editor", async () => !(await page.inputValue(".editor")).includes("numbat"));
+  await until("focus back on the note menu", () => page.evaluate(() => document.activeElement.dataset.f === "more"));
+});
+
+await flow("turn assistants on and see the command", async () => {
+  await page.click("#tab-notes");
+  await page.keyboard.press("Control+k");
+  await page.fill(".palette input", "connect an assistant");
+  await page.press(".palette input", "Enter");
+  await page.getByRole("checkbox", { name: "Let other assistants use Nexus" }).check();
+  await page.click('dialog button:has-text("Save")');
+  await page.locator("dialog pre", { hasText: "claude mcp add --scope user nexus" }).waitFor();
+  assert.equal(saved().assistants, true);
+  await page.locator("dialog pre", { hasText: '"mcpServers"' }).waitFor();
+  await page.getByRole("button", { name: /^Copy: Claude Code/ }).click();
+  await page.locator("dialog [role=status]", { hasText: /Copied|Selected/ }).waitFor();
+  await page.click('dialog button:has-text("Close")');
+  await page.click("#access-btn");
+  await page.click('dialog button:has-text("Connect an assistant")');
+  await page.locator("dialog pre").first().waitFor();
+  await page.click('dialog button:has-text("Close")');
+});
+
+await flow("activity tab turns recording on and off", async () => {
+  await page.click("#tab-stomach");
+  await page.press("#tab-stomach", "ArrowRight");
+  await page.locator("#activity-mode").waitFor();
+  await page.locator("#activity-mode .notice").waitFor();
+  const record = page.getByRole("switch", { name: "Record activity" });
+  await record.click();
+  await page.click('dialog button:has-text("Cancel")');
+  assert.equal(recording.on, false);
+  assert.equal(await record.isChecked(), false);
+  await record.click();
+  await page.click('dialog button:has-text("Start recording")');
+  await until("recording", () => recording.on);
+  await page.locator("#rec-btn").waitFor();
+  await until("the title marker", async () => (await page.title()).startsWith("Recording"));
+  await page.getByRole("switch", { name: "Text on screen" }).click();
+  await page.click('dialog button:has-text("Record it")');
+  await until("screen text", () => recording.screenText);
+  await page.fill("#ignore", "Signal\nbank.example\n");
+  await page.press("#ignore", "Tab");
+  await until("the ignore list", () => recording.ignore.join() === "Signal,bank.example");
+  await page.click('button:has-text("Delete the whole log")');
+  await page.click('dialog button:has-text("Delete")');
+  await until("the log to be cleared", () => cleared === 1);
+  await page.click("#tab-notes");
+  await page.click("#rec-btn");
+  await page.locator("#activity-mode").waitFor();
+  await record.click();
+  await until("recording to stop", () => !recording.on);
+  await page.locator("#rec-btn").waitFor({ state: "hidden" });
+});
+
 await flow("phone width sheets", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base);
@@ -278,6 +417,10 @@ await flow("phone width sheets", async () => {
   await page.locator("#stomach-mode").waitFor();
   await page.click('#bar [data-go="body"]');
   await page.locator("#side").waitFor({ state: "hidden" });
+  await page.keyboard.press("Control+k");
+  await page.fill(".palette input", "activity");
+  await page.press(".palette input", "Enter");
+  await page.locator("#activity-mode").waitFor();
   assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390, "page scrolls sideways");
 });
 
@@ -287,6 +430,7 @@ await flow("no console errors during the run", async () => {
 
 console.log(failed ? `${failed} flow(s) failed in ${name}` : `all flows passed in ${name}`);
 await browser.close();
+chats.close();
 vault.close();
 server.close();
 server.closeAllConnections();

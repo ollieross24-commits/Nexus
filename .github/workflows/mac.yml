@@ -4,6 +4,8 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
+# a newer push replaces the run of an older one, as Mac machines are scarce
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
 jobs:
   build:
     runs-on: macos-latest

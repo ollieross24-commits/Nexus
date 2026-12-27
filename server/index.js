@@ -8,10 +8,16 @@ import { parseArgs } from "node:util";
 import { createVault } from "./vault.js";
 import { createApp } from "./app.js";
 import { createAI } from "./ai.js";
+import { createAccess } from "./access.js";
+import { createTracker } from "./tracker.js";
+import { createChats } from "./chats.js";
+import { serveAssistants } from "./mcp.js";
 
 const HELP = `nexus [folder] [options]
 
 Shows a folder of markdown files as a human body. The default folder is the current one.
+
+  nexus mcp <folder>   let assistants search, read and add notes (they start it themselves)
 
   --port <n>   port to listen on (default 4177)
   --no-open    do not open the browser
@@ -45,10 +51,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 if (values.help) console.log(HELP), process.exit(0);
 if (values.version) console.log(JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"))).version), process.exit(0);
 
+// a folder that is itself called "mcp" still opens when it is given alone
+const forAssistants = positionals[0] === "mcp" && positionals.length > 1;
 const first = Number(values.port);
 if (!Number.isInteger(first) || first < 0 || first > 65535) die("The port must be a number from 0 to 65535.");
 
-let folder = path.resolve(positionals[0] ?? ".");
+let folder = path.resolve(positionals[forAssistants ? 1 : 0] ?? ".");
 if (values.demo) {
   const demo = path.join(here, "..", "examples", "vault");
   if (!fs.existsSync(demo)) die("The example vault is missing from this install.");
@@ -57,40 +65,58 @@ if (values.demo) {
 }
 if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) die(`There is no folder at ${folder}`);
 
-const vault = createVault(folder);
-let server;
-const ai = createAI({ vault, emit: (event, data) => server.broadcast(event, data) });
-server = createApp({ vault, ai, port: first });
+if (forAssistants) {
+  const vault = createVault(folder, { keepTmp: true });
+  serveAssistants({ vault, access: createAccess({ root: vault.root }) });
+} else serve();
 
-function listen(port) {
-  server.once("error", (error) => {
-    if (error.code === "EADDRINUSE" && port < first + 10 && port < 65535) return listen(port + 1);
-    die(`Could not start on port ${port}: ${error.message}`);
-  });
-  server.listen(port, "127.0.0.1");
-}
-server.once("listening", () => {
-  server.removeAllListeners("error");
-  const url = `http://localhost:${server.address().port}`;
-  console.log(`Nexus is showing ${folder}\n${url}`);
-  vault.watch();
-  if (!values.open) return;
-  const [command, ...rest] =
-    process.platform === "darwin" ? ["open"] : process.platform === "win32" ? ["cmd", "/c", "start", ""] : ["xdg-open"];
-  spawn(command, [...rest, url], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
-});
-listen(first);
+function serve() {
+  const vault = createVault(folder);
+  let server;
+  const access = createAccess({ root: vault.root });
+  const ai = createAI({ vault, access, emit: (event, data) => server.broadcast(event, data) });
+  const tracker = createTracker({ vault, onChange: () => server.broadcast("state", {}) });
+  const chats = createChats({ vault, onChange: () => server.broadcast("state", {}) });
+  server = createApp({ vault, ai, access, tracker, chats, port: first });
+  process.on("exit", () => tracker.close());
 
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
-    ai.cancel();
-    vault.close();
-    server.close(() => process.exit(0));
-    server.closeAllConnections();
+  function listen(port) {
+    server.once("error", (error) => {
+      if (error.code === "EADDRINUSE" && port < first + 10 && port < 65535) return listen(port + 1);
+      die(`Could not start on port ${port}: ${error.message}`);
+    });
+    server.listen(port, "127.0.0.1");
+  }
+  server.once("listening", () => {
+    server.removeAllListeners("error");
+    const url = `http://localhost:${server.address().port}`;
+    console.log(`Nexus is showing ${folder}\n${url}`);
+    vault.watch();
+    tracker.start();
+    chats.start();
+    const { on, supported } = tracker.state();
+    if (on && supported) console.log("The activity log is on, so this computer is being recorded. Stop it in Nexus or in the menu bar.");
+    if (!values.open) return;
+    const [command, ...rest] =
+      process.platform === "darwin" ? ["open"] : process.platform === "win32" ? ["cmd", "/c", "start", ""] : ["xdg-open"];
+    spawn(command, [...rest, url], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
   });
-}
-// The Mac app holds the other end of stdin, so its end means the app is gone, however it went.
-if (process.env.NEXUS_PARENT === "stdin") {
-  const stop = () => process.emit("SIGTERM");
-  process.stdin.on("end", stop).on("error", stop).resume();
+  listen(first);
+
+  // SIGHUP: a closed terminal would otherwise lose the unwritten lines
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    process.once(signal, () => {
+      tracker.close();
+      chats.close();
+      ai.cancel();
+      vault.close();
+      server.close(() => process.exit(0));
+      server.closeAllConnections();
+    });
+  }
+  // The Mac app holds the other end of stdin, so its end means the app is gone, however it went.
+  if (process.env.NEXUS_PARENT === "stdin") {
+    const stop = () => process.emit("SIGTERM");
+    process.stdin.on("end", stop).on("error", stop).resume();
+  }
 }
