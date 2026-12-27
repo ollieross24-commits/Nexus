@@ -13,10 +13,10 @@ const ICONS = {
   body: "M8 4.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3zM3.500 7H12.500M8 6v4M8 10l-2 4.500M8 10l2 4.500",
   chevron: "M6 4l4 4-4 4",
   trash: "M3 4.500h10M6 4.500V3h4v1.500M4.500 4.500l.500 9h6l.500-9",
-  more: "M3.500 8h.01M8 8h.01M12.500 8h.01",
+  more: "M2.500 4.500h11M2.500 8h11M2.500 11.500h7",
   expand: "M9.500 3H13v3.500M13 3L9 7M6.500 13H3V9.500M3 13l4-4",
   shrink: "M13 3L9.500 6.500M9.500 3v3.500H13M3 13l3.500-3.500M6.500 13V9.500H3",
-  ask: "M2.5 2.5h11v9h-6L4.5 14v-2.5h-2zM6.3 5.7a1.7 1.7 0 1 1 2.400 1.500c-.5.3-.7.5-.7 1M8 9.600h.01",
+  ask: "M2.5 2.5h11v9h-6L4.5 14v-2.5h-2zM5 5.500h6M5 8.500h4",
   retry: "M3 8a5 5 0 1 0 1.500-3.600M3 2v3h3",
 };
 
@@ -128,6 +128,7 @@ export function virtualList(box, { role, label }) {
   box.setAttribute("role", role);
   box.setAttribute("aria-label", label);
   box.append(inner);
+  const roomy = matchMedia("(max-width: 899px), (pointer: coarse)");
   let rows = [], at = 0, height = 32, selected = null, queued = false;
 
   function draw() {
@@ -144,14 +145,15 @@ export function virtualList(box, { role, label }) {
         "aria-selected": String(r.key === selected),
         "aria-posinset": i + 1, "aria-setsize": rows.length, title: r.label,
       },
-      r.expanded !== undefined && icon("chevron"),
+      r.expanded !== undefined && h("span.vl-twist", {}, icon("chevron")),
       h("span.vl-text", {}, h("span.vl-label", {}, r.label), r.sub && h("span.vl-sub", {}, r.sub)),
       r.meta !== undefined && h("span.count", {}, String(r.meta)));
       el.style.transform = `translateY(${i * height}px)`;
       el.style.height = `${height}px`;
       el.style.paddingLeft = `${8 + (r.level || 0) * 16}px`;
       if (i === at) el.classList.add("at");
-      el.addEventListener("click", () => { at = i; draw(); r.run(); });
+      if (r.lit) el.classList.add("lit");
+      el.addEventListener("click", (e) => { at = i; draw(); (e.target.closest(".vl-twist") ? r.toggle : r.run)(); });
       out.push(el);
     }
     inner.replaceChildren(...out);
@@ -174,9 +176,9 @@ export function virtualList(box, { role, label }) {
     else if (e.key === "Home") at = 0;
     else if (e.key === "End") at = rows.length - 1;
     else if (e.key === "Enter" || e.key === " ") r.run();
-    else if (e.key === "ArrowRight" && r.expanded === false) r.run();
+    else if (e.key === "ArrowRight" && r.expanded === false) (r.toggle || r.run)();
     else if (e.key === "ArrowRight" && r.expanded) at = Math.min(rows.length - 1, at + 1);
-    else if (e.key === "ArrowLeft" && r.expanded) r.run();
+    else if (e.key === "ArrowLeft" && r.expanded) (r.toggle || r.run)();
     else if (e.key === "ArrowLeft") { for (let i = at - 1; i >= 0; i--) if ((rows[i].level || 0) < (r.level || 0)) { at = i; break; } }
     else return;
     e.preventDefault();
@@ -187,7 +189,7 @@ export function virtualList(box, { role, label }) {
     set(next, opts = {}) {
       const key = rows[at]?.key;
       rows = next;
-      height = opts.height || 32;
+      height = opts.height || (roomy.matches ? 44 : 32);
       selected = opts.selected;
       const found = rows.findIndex((r) => r.key === key);
       at = found >= 0 ? found : Math.min(at, Math.max(0, rows.length - 1));

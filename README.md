@@ -2,14 +2,14 @@
 
 Your markdown files as a human body. It is open source and runs on your own computer.
 
-![A line drawing of a body, with one coloured dot for every note](docs/images/body.jpg)
+![A dark glass body holding one platinum bead for every note](docs/images/body.jpg)
 
 - **Every dot is one file.** There are no decorative dots.
 - **The brain** fills first, with your most important notes, and then **the brainstem**.
 - **The body** holds everything else, filled from the top of the head down to the feet. As you add more, it fills again from the head, finer each time.
 - **The stomach** holds raw links, PDFs, images and files until Claude reads them and turns them into tagged, sorted notes.
 
-![The brain up close, in the light theme](docs/images/brain.jpg)
+![The head up close, with the brain and brainstem](docs/images/brain.jpg)
 
 ## Run it
 

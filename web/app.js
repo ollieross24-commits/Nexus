@@ -18,7 +18,6 @@ function setTheme(theme) {
   pref("theme", theme);
   $("#theme").replaceChildren(icon(theme === "dark" ? "sun" : "moon"));
   store.body?.setTheme(theme);
-  if (store.body) renderSidebar();
 }
 const toggleTheme = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 setTheme(pref("theme") || "dark");
@@ -117,6 +116,9 @@ function drawBody() {
   document.title = store.state.vault ? `${store.state.vault} · Nexus` : "Nexus";
   const isEmpty = !notes.length && !raw.length;
   $("#empty").hidden = !isEmpty;
+  const files = notes.length + raw.length;
+  $("#total").hidden = !files;
+  $("#total").replaceChildren(h("b", {}, files.toLocaleString("en")), files === 1 ? "file" : "files");
   $("#stage").classList.toggle("is-empty", isEmpty);
   // Job progress also arrives as state; only real changes are worth re-laying out the body.
   const key = JSON.stringify([notes.map((n) => [n.path, n.importance, n.region, n.folder, n.links]), raw.map((r) => [r.path, r.note])]);
@@ -177,8 +179,16 @@ async function initBody() {
     return;
   }
   store.body.setTheme(document.documentElement.dataset.theme);
+  // Whoever moves the camera to a named view, the control under the figure says which.
+  const aim = store.body.view;
+  const mark = (name) => {
+    for (const b of document.querySelectorAll("[data-cam]")) b.setAttribute("aria-pressed", String(b.dataset.cam === name));
+  };
+  store.body.view = (name) => { mark(name); aim(name); };
+  const pick = store.body.select;
+  store.body.select = (path) => { if (path) mark(null); pick(path); };
   store.body.setAutoTurn(turning);
-  $("#turn").setAttribute("aria-pressed", String(turning));
+  $("#turn").textContent = turning ? "Turning on" : "Turning off";
   dataKey = "";
   drawBody();
   renderSidebar();
@@ -190,7 +200,7 @@ function toggleTurn() {
   turning = !turning;
   pref("turn", turning ? "on" : "off");
   store.body?.setAutoTurn(turning);
-  $("#turn").setAttribute("aria-pressed", String(turning));
+  $("#turn").textContent = turning ? "Turning on" : "Turning off";
 }
 
 const commands = [

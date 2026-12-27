@@ -43,11 +43,9 @@ function vendorFiles() {
     "marked.esm.js": path.join(packageDir("marked"), "lib/marked.esm.js"),
     "purify.es.mjs": path.join(packageDir("dompurify"), "dist/purify.es.mjs"),
   };
-  for (const [short, name] of [["newsreader", "@fontsource-variable/newsreader"], ["instrument-sans", "@fontsource-variable/instrument-sans"]]) {
-    const dir = packageDir(name);
-    for (const file of fs.readdirSync(dir)) if (file.endsWith(".css")) files[`fonts/${short}/${file}`] = path.join(dir, file);
-    for (const file of fs.readdirSync(path.join(dir, "files"))) files[`fonts/${short}/files/${file}`] = path.join(dir, "files", file);
-  }
+  const font = packageDir("@fontsource-variable/mona-sans");
+  for (const file of fs.readdirSync(font)) if (file.endsWith(".css")) files[`fonts/mona-sans/${file}`] = path.join(font, file);
+  for (const file of fs.readdirSync(path.join(font, "files"))) files[`fonts/mona-sans/files/${file}`] = path.join(font, "files", file);
   return new Map(Object.entries(files).map(([k, v]) => [`/vendor/${k}`, v]));
 }
 
