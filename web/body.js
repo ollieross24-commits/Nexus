@@ -1,8 +1,8 @@
-// The body: skin dots, brain, one dot per note, raw items in the stomach.
+// The body: quiet surfaces for skin, brain, brainstem and stomach, and one dot per file.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { assignSlots, skin, hashUnit } from "/shared/anatomy.js";
-import { makeBrain, makeStomach, rng, BRAIN_CENTRE, SPINE, STOMACH, stomachRadius } from "./body/organs.js";
+import { byRank, brainRoom, stemRoom, bodyPlace, FIRST_PASS, hashUnit } from "/shared/anatomy.js";
+import { makeBrain, makeStomach, readBody, sampleSurface, rng, SPINE, STOMACH, stomachRadius } from "./body/organs.js";
 
 const THEMES = {
   dark: { bg: "#131312", ink: "#e9e2d3", accent: "#e5533d", neutral: "#a9a397",
@@ -10,75 +10,33 @@ const THEMES = {
   light: { bg: "#efe9dc", ink: "#26221c", accent: "#d0402a", neutral: "#6d675c",
     folders: ["#a06d0c", "#47743a", "#2f648f", "#8f3f6b", "#1f776c", "#93501f", "#5d4ea3", "#716c14", "#972f37", "#3d6f9e"] },
 };
-const DOT = `
-  float dotMask(float size) { return clamp((0.5 - length(gl_PointCoord - 0.5)) * size + 0.5, 0.0, 1.0); }`;
-const HIDE = "gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;";
-
-const skinVertex = `
-  attribute float aQ; attribute float aR;
-  uniform float uCov, uDen, uScale, uDpr, uInk;
-  varying float vA, vSize;
-  void main() {
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vec3 n = normalize(normalMatrix * normal);
-    float facing = dot(n, normalize(-mv.xyz));
-    float rim = pow(1.0 - abs(facing), 1.7);
-    float lam = max(dot(n, normalize(vec3(-0.5, 0.6, 0.62))), 0.0);
-    float tone = mix(0.55 + 0.75 * lam, 1.25 - 0.6 * lam, uInk);
-    float a = (0.3 * tone + 0.62 * rim) * mix(0.05, 1.0, smoothstep(-0.12, 0.22, facing));
-    float shown;
-    if (aQ < 0.0) shown = aR < 0.45 ? mix(0.14, 0.36, rim) * (1.0 + 0.4 * uInk) : 0.0;
-    else {
-      float jitter = fract(aR * 7919.13) * 0.035;
-      float edge = clamp((uCov * 1.075 - aQ - jitter) / 0.04, 0.0, 1.0);
-      shown = edge * clamp((uDen - aR) * 40.0 + 0.5, 0.0, 1.0);
-    }
-    if (aR < 0.04) shown = max(shown, 0.4);
-    vA = a * shown;
-    vSize = max(1.0, 0.0042 * uScale / -mv.z) ;
-    vSize = clamp(vSize, 1.25 * uDpr, 3.4 * uDpr);
-    gl_PointSize = vSize + 1.0;
-    gl_Position = projectionMatrix * mv;
-    if (vA < 0.01) { ${HIDE} }
-  }`;
-
-const organVertex = `
+// A pencil contour: all but clear face on, a fine line at the silhouette.
+const surfaceVertex = `
   attribute float groove;
-  uniform float uScale, uDpr, uInk, uAlpha, uRim;
-  varying float vA, vSize;
+  varying vec3 vNormal, vView; varying float vGroove;
   void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vec3 n = normalize(normalMatrix * normal);
-    float facing = dot(n, normalize(-mv.xyz));
-    float lam = max(dot(n, normalize(vec3(-0.45, 0.65, 0.6))), 0.0);
-    // dark theme: lit crowns are ivory, sulci empty. light theme: sulci and shade take the ink.
-    float dark = (0.14 + 0.86 * lam) * (1.0 - 0.96 * groove);
-    float light = 0.12 + 0.5 * (1.0 - lam) + 0.8 * groove;
-    float a = mix(dark, light, uInk);
-    // an outline keeps the brain readable when the whole body is on screen and gyri are only a few pixels wide
-    float small = smoothstep(0.6, 2.0, -mv.z) * (1.0 - uRim);
-    a = max(a * (1.0 + 0.5 * small), 0.8 * small * pow(1.0 - abs(facing), 1.6));
-    a = mix(a, pow(1.0 - abs(facing), 1.5), uRim) * smoothstep(-0.25, 0.15, facing);
-    vA = a * uAlpha;
-    vSize = clamp(0.0017 * uScale / -mv.z, 1.2 * uDpr, 2.6 * uDpr);
-    gl_PointSize = vSize + 1.0;
+    vNormal = normalMatrix * normal; vView = -mv.xyz; vGroove = groove;
     gl_Position = projectionMatrix * mv;
-    if (vA < 0.01) { ${HIDE} }
   }`;
 
-const inkFragment = `
+const surfaceFragment = `
   uniform vec3 uColor;
-  uniform float uDim;
-  varying float vA, vSize;
-  ${DOT}
+  uniform float uDim, uWeight, uFace, uLine, uGroove;
+  varying vec3 vNormal, vView; varying float vGroove;
   void main() {
-    gl_FragColor = vec4(uColor, vA * uDim * dotMask(vSize));
+    float f = abs(dot(normalize(vNormal), normalize(vView)));
+    // only near grazing, or every fold that turns quickly would be drawn as an edge
+    float edge = (1.0 - smoothstep(0.5, 2.0, f / max(fwidth(f), 1e-4))) * (1.0 - smoothstep(0.12, 0.35, f));
+    float soft = pow(1.0 - f, 4.0);
+    float a = uFace + uLine * max(edge, 0.55 * soft) + uGroove * vGroove * (0.3 + 0.7 * f);
+    gl_FragColor = vec4(uColor, a * uWeight * uDim);
   }`;
 
 const nodeVertex = `
   attribute vec3 aFrom; attribute vec3 aVia; attribute vec3 aNormal; attribute vec3 color;
-  attribute float aDelay; attribute float aSize; attribute float aRing; attribute float aDim;
-  uniform float uTime, uZoom, uDpr;
+  attribute float aDelay; attribute float aSize; attribute float aSpace; attribute float aRing; attribute float aDim;
+  uniform float uTime, uZoom, uDpr, uScale;
   varying vec3 vColor; varying float vA, vSize, vRing;
   void main() {
     float t = clamp((uTime - aDelay) / 0.9, 0.0, 1.0);
@@ -88,9 +46,11 @@ const nodeVertex = `
     float facing = dot(normalize(normalMatrix * aNormal + vec3(0.0, 0.0, 1e-5)), normalize(-mv.xyz));
     bool free = dot(aNormal, aNormal) < 0.5;
     float lit = step(1.5, aDim); // one of a few notes in focus: larger, and seen through the body
-    vA = min(aDim, 1.0) * (free || lit > 0.5 ? 1.0 : mix(0.16, 1.0, smoothstep(-0.25, 0.2, facing))) * step(aDelay, uTime);
+    vA = min(aDim, 1.0) * (free || lit > 0.5 ? 1.0 : mix(0.34, 1.0, smoothstep(-0.25, 0.2, facing))) * step(aDelay, uTime);
     vColor = color; vRing = aRing;
-    vSize = aSize * (1.0 + 0.7 * lit) * uZoom * uDpr;
+    // never wider than the room between neighbours, so a crowded place stays separate dots
+    float room = max(1.8 * uDpr, 0.85 * aSpace * uScale / -mv.z);
+    vSize = lit > 0.5 ? aSize * 1.7 * uZoom * uDpr : min(aSize * uZoom * uDpr, room);
     gl_PointSize = vSize + 2.0;
     gl_Position = projectionMatrix * mv;
   }`;
@@ -108,7 +68,7 @@ const nodeFragment = `
       a = outer * clamp(r - (vSize * 0.5 - 1.35 * uDpr) + 0.5, 0.0, 1.0);
       c = vColor;
     } else {
-      // a rim of page colour keeps neighbouring nodes and skin dots apart
+      // a rim of page colour keeps neighbouring dots apart
       float core = clamp(vSize * 0.5 - min(0.8 * uDpr, vSize * 0.11) - r + 0.5, 0.0, 1.0);
       c = mix(uBg, vColor, core); a = halo * mix(0.75, 1.0, core);
     }
@@ -125,11 +85,53 @@ const VIEWS = { // target, theta, phi, height and width to fit
 };
 const ANCHORS = [ // id, point, outward direction (null: inside the body)
   ["brainstem", [0, 1.645, -0.085], null], ["brain", [0, 1.775, -0.06], null],
-  ["neck", [0, 1.535, -0.03], [0, 0, 1]], ["chest", [0.08, 1.35, 0.02], [0, 0, 1]],
+  ["head", [0.055, 1.665, 0.045], [0, 0, 1]], ["neck", [0, 1.535, -0.03], [0, 0, 1]], ["chest", [0.08, 1.35, 0.02], [0, 0, 1]],
   ["stomach", [0.075, 1.13, -0.02], null], ["abdomen", [-0.07, 0.98, 0.02], [0, 0, 1]],
   ["arms", [0.33, 1.2, -0.09], [1, 0, 0]], ["legs", [0.13, 0.55, -0.04], [0, 0, 1]], ["feet", [0.2, 0.04, 0], [0, 0, 1]],
 ];
-const PART_OF_REGION = ["neck", "neck", "chest", "abdomen", "arms", "arms", "arms", "abdomen", "legs", "legs", "feet"];
+const PART_OF_REGION = ["head", "neck", "chest", "abdomen", "arms", "arms", "arms", "abdomen", "legs", "legs", "feet"];
+
+const BRAIN_AREA = 0.075; // m², the part of the brain that notes sit on
+const CANDIDATES = 20;
+
+// Points in cells the size of `reach`, to ask how close the nearest one is (squared, capped at reach).
+// Stops early once the answer is no more than `enough`.
+function grid(reach) {
+  const cells = new Map();
+  const key = (i, j, k) => (i + 512) * 1048576 + (j + 512) * 1024 + k + 512;
+  return {
+    add(p) {
+      const k = key(Math.floor(p[0] / reach), Math.floor(p[1] / reach), Math.floor(p[2] / reach));
+      const cell = cells.get(k);
+      if (cell) cell.push(p); else cells.set(k, [p]);
+    },
+    near(p, enough = -1) {
+      const x = Math.floor(p[0] / reach), y = Math.floor(p[1] / reach), z = Math.floor(p[2] / reach);
+      let best = reach * reach;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+        const cell = cells.get(key(x + i, y + j, z + k));
+        if (!cell) continue;
+        for (const q of cell) {
+          const d = (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]);
+          if (d < best) best = d;
+        }
+        if (best <= enough) return best;
+      }
+      return best;
+    },
+  };
+}
+
+// Best candidate: of CANDIDATES draws, the one farthest from what is already placed.
+function farthest(placed, draw) {
+  let best, score = -1;
+  for (let k = 0; k < CANDIDATES; k++) {
+    const c = draw(), d = placed.near(c.p, score);
+    if (d > score) { score = d; best = c; }
+  }
+  placed.add(best.p);
+  return best;
+}
 
 const topFolder = (note) => (note.folder || "").split("/")[0];
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -137,13 +139,13 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) {
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   } catch {
     throw new Error("This browser could not start WebGL, so the body cannot be drawn.");
   }
   const res = await fetch(new URL("./assets/body.bin", import.meta.url));
   if (!res.ok) { renderer.dispose(); throw new Error("The body model could not be loaded."); }
-  const data = new DataView(await res.arrayBuffer());
+  const mesh = readBody(await res.arrayBuffer());
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 30);
@@ -153,58 +155,43 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
   const U = {
-    uScale: { value: 1000 }, uDpr: { value: 1 }, uInk: { value: 0 }, uColor: { value: new THREE.Color() },
-    uBg: { value: new THREE.Color() }, uCov: { value: 0 }, uDen: { value: 0 }, uTime: { value: 99 }, uZoom: { value: 1 }, uDim: { value: 1 },
+    uScale: { value: 1000 }, uDpr: { value: 1 }, uColor: { value: new THREE.Color() },
+    uBg: { value: new THREE.Color() }, uWeight: { value: 1 }, uTime: { value: 99 }, uZoom: { value: 1 }, uDim: { value: 1 },
   };
-  const inkMaterial = (vertexShader, extra) => new THREE.ShaderMaterial({
-    uniforms: { ...U, ...extra }, vertexShader, fragmentShader: inkFragment, transparent: true, depthWrite: false,
-  });
   const add = (object, order) => { object.renderOrder = order; object.frustumCulled = false; scene.add(object); return object; };
 
-  // Skin
-  const N = data.byteLength / 10;
-  const skinPos = new Float32Array(N * 3), skinNor = new Float32Array(N * 3), skinRegion = new Uint8Array(N);
-  const aQ = new Float32Array(N).fill(-1), aR = new Float32Array(N);
-  for (let i = 0; i < N; i++) {
-    for (let k = 0; k < 3; k++) {
-      skinPos[i * 3 + k] = data.getInt16(i * 10 + k * 2, true) / 16000;
-      skinNor[i * 3 + k] = data.getInt8(i * 10 + 6 + k) / 127;
-    }
-    skinRegion[i] = data.getUint8(i * 10 + 9);
-    aR[i] = i / N; // file order is random
+  // Surfaces. Each layer writes its depth first, so only its nearest surface shows.
+  function surfaces(geometries, order, side, [uFace, uLine, uGroove]) {
+    const uniforms = { uColor: U.uColor, uDim: U.uDim, uWeight: U.uWeight, uFace: { value: uFace }, uLine: { value: uLine }, uGroove: { value: uGroove } };
+    const options = { uniforms, vertexShader: surfaceVertex, fragmentShader: surfaceFragment, side, transparent: true };
+    const depth = new THREE.ShaderMaterial({ ...options, colorWrite: false });
+    const ink = new THREE.ShaderMaterial({ ...options, depthWrite: false });
+    return geometries.map((geo) => {
+      const first = add(new THREE.Mesh(geo, depth), order);
+      add(new THREE.Mesh(geo, ink), order + 1);
+      return first;
+    });
   }
-  // The mesh includes the mouth cavity and eye sockets; drop head points well inside the face.
-  const bins = new Map();
-  const binOf = (i) => Math.round(skinPos[i * 3 + 1] * 80) * 64 + Math.round(Math.atan2(skinPos[i * 3], skinPos[i * 3 + 2] + 0.05) * 4);
-  const reach = (i) => Math.hypot(skinPos[i * 3], skinPos[i * 3 + 2] + 0.05);
-  for (let i = 0; i < N; i++) if (skinRegion[i] === 0) bins.set(binOf(i), Math.max(bins.get(binOf(i)) || 0, reach(i)));
-  for (let i = 0; i < N; i++) if (skinRegion[i] === 0 && skinPos[i * 3 + 1] < 1.7 && reach(i) < bins.get(binOf(i)) - 0.024) aR[i] = 2;
-  const byHeight = Uint32Array.from({ length: N }, (_, i) => i).filter((i) => skinRegion[i] !== 0)
-    .sort((a, b) => skinPos[b * 3 + 1] - skinPos[a * 3 + 1]);
-  byHeight.forEach((i, rank) => { aQ[i] = rank / (byHeight.length - 1); });
-  add(new THREE.Points(new THREE.BufferGeometry()
-    .setAttribute("position", new THREE.BufferAttribute(skinPos, 3))
-    .setAttribute("normal", new THREE.BufferAttribute(skinNor, 3))
-    .setAttribute("aQ", new THREE.BufferAttribute(aQ, 1))
-    .setAttribute("aR", new THREE.BufferAttribute(aR, 1)), inkMaterial(skinVertex)), 3);
 
-  // Brain: depth-only shells first so the far side stays hidden, then the dots.
+  const skinGeo = new THREE.BufferGeometry()
+    .setAttribute("position", new THREE.BufferAttribute(mesh.position, 3))
+    .setAttribute("normal", new THREE.BufferAttribute(mesh.normal, 3))
+    .setIndex(new THREE.BufferAttribute(mesh.index, 1));
+  surfaces([skinGeo], 0, THREE.FrontSide, [0.012, 0.42, 0]);
   const brain = makeBrain();
-  const shellMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
-  for (const geo of brain.occluders) {
-    const shell = add(new THREE.Mesh(geo, shellMaterial), 0);
-    shell.scale.setScalar(0.985);
-    shell.position.copy(BRAIN_CENTRE).multiplyScalar(0.015);
-  }
-  const brainPoints = add(new THREE.Points(brain.geometry, inkMaterial(organVertex, { uAlpha: { value: 1 }, uRim: { value: 0 } })), 1);
-  const stomachBag = add(new THREE.Points(makeStomach(), inkMaterial(organVertex, { uAlpha: { value: 1 }, uRim: { value: 0.88 } })), 2);
-  stomachBag.visible = false;
+  const organs = surfaces([...brain.geometries, makeStomach()], 2, THREE.DoubleSide, [0.01, 0.22, 0.09]);
+  // The organs are inside the body: they must not be hidden behind the skin's depth.
+  organs[0].onBeforeRender = () => { renderer.state.buffers.depth.setMask(true); renderer.clearDepth(); };
+
+  // Places for files on the skin, crown first.
+  const skin = sampleSurface(mesh, 60000, rng(7));
+  const byHeight = Uint32Array.from({ length: 60000 }, (_, i) => i).sort((a, b) => skin.position[b * 3 + 1] - skin.position[a * 3 + 1]);
 
   // Nodes
   const nodeMaterial = new THREE.ShaderMaterial({ uniforms: U, vertexShader: nodeVertex, fragmentShader: nodeFragment,
     transparent: true, depthWrite: false, depthTest: false });
   const nodes = add(new THREE.Points(new THREE.BufferGeometry(), nodeMaterial), 5);
-  const FIELDS = { position: 3, aFrom: 3, aVia: 3, aNormal: 3, color: 3, aDelay: 1, aSize: 1, aRing: 1, aDim: 1 };
+  const FIELDS = { position: 3, aFrom: 3, aVia: 3, aNormal: 3, color: 3, aDelay: 1, aSize: 1, aSpace: 1, aRing: 1, aDim: 1 };
   let capacity = 0, A = {};
   function reserve(n) {
     if (n <= capacity) return;
@@ -241,7 +228,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
   // State
   let list = [], byPath = new Map(), folders = [], theme = THEMES.dark;
   let selected = null, hovered = null, focus = null, autoTurn = true, down = null;
-  let flight = null, dataStart = -1e9, dataEnd = 0, fill = null;
+  let flight = null, dataStart = -1e9, dataEnd = 0;
   const counts = Object.fromEntries(ANCHORS.map(([id]) => [id, 0]));
 
   const colorOf = (note) => {
@@ -276,74 +263,62 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
       a * A.aFrom[j + 2] + b * A.aVia[j + 2] + c * A.position[j + 2]);
   }
 
-  // Layout: fills node.p (place), node.n (outward normal, zero = never dimmed by facing) and node.part.
+  // Layout: fills node.p (place), node.n (outward normal, zero = never dimmed by facing), node.part and
+  // node.space (room to its neighbours). `next` is in rank order, and a place depends only on the rank.
   function layout(next) {
-    const cells = new Map(), CELL = 0.016;
-    const cellKey = (i, j, k) => (i + 512) * 1048576 + (j + 512) * 1024 + k + 512;
-    const free = (x, y, z, min) => {
-      const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL), cz = Math.floor(z / CELL);
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
-        const cell = cells.get(cellKey(cx + i, cy + j, cz + k));
-        if (cell) for (const q of cell) if ((q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2 < min * min) return false;
-      }
-      return true;
-    };
-    const take = (p) => {
-      const key = cellKey(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL), Math.floor(p[2] / CELL));
-      if (!cells.has(key)) cells.set(key, []);
-      cells.get(key).push(p);
-    };
-
-    const stem = next.filter((n) => n.region === "brainstem");
+    const notes = next.filter((n) => !n.raw);
+    const stemSize = stemRoom(notes.length);
     const v = new THREE.Vector3();
-    stem.forEach((node, i) => {
+
+    const cortex = notes.filter((n) => n.region === "brain");
+    const room = brainRoom(notes.length);
+    const onBrain = grid(1.6 * Math.sqrt(BRAIN_AREA / room)), pickSite = rng(23);
+    for (const node of cortex) {
+      const { p, n } = farthest(onBrain, () => brain.sites[(pickSite() * brain.sites.length) | 0]);
+      node.p = [p[0] + n[0] * 0.003, p[1] + n[1] * 0.003, p[2] + n[2] * 0.003];
+      node.n = n;
+      node.space = Math.sqrt(BRAIN_AREA / cortex.length);
+      node.part = "brain";
+    }
+
+    notes.filter((n) => n.region === "brainstem").forEach((node, i) => {
       // golden-angle beads round the stem, most important highest
-      const t = stem.length > 1 ? 0.02 + (i / (stem.length - 1)) * Math.min(0.4, 0.028 * stem.length) : 0.09;
-      SPINE.getPointAt(t, v);
-      const a = i * 2.39996, r = stem.length > 1 ? 0.017 - 0.008 * Math.min(1, t * 6) : 0;
+      const t = 0.05 + ((i + 0.5) / stemSize) * 0.15;
+      SPINE.getPointAt(Math.min(1, t), v);
+      const a = i * 2.39996, r = 0.018;
       node.p = [v.x + Math.cos(a) * r, v.y, v.z + Math.sin(a) * r];
       node.n = [0, 0, 0];
+      node.space = Math.sqrt(0.0125 / stemSize);
       node.part = "brainstem";
     });
 
-    const cortex = next.filter((n) => n.region === "brain")
-      .sort((a, b) => topFolder(a.item).localeCompare(topFolder(b.item)) || hashUnit(a.path) - hashUnit(b.path));
-    cortex.forEach((node, i) => {
-      const step = brain.sites.length / cortex.length;
-      let at = Math.floor((i + 0.5) * step), site = brain.sites[at];
-      // sites within a run are unordered across the slice, so jump by hash and keep clear of neighbours
-      for (let k = 0; k < 24; k++) {
-        const s = brain.sites[Math.min(brain.sites.length - 1, Math.floor((i + hashUnit(node.path + k)) * step))];
-        site = s;
-        if (free(s.p[0], s.p[1], s.p[2], k < 16 ? 0.011 : 0.005)) break;
+    const body = notes.filter((n) => n.region === "body");
+    const M = byHeight.length, pickSkin = rng(29);
+    const spacing = (pass) => Math.sqrt(skin.area / (FIRST_PASS * (2 ** (pass + 1) - 1)));
+    const space = body.length ? spacing(bodyPlace(body.length - 1).pass) : 0;
+    let placed, current = -1;
+    body.forEach((node, rank) => {
+      const { pass, size, at } = bodyPlace(rank);
+      if (pass !== current) {
+        current = pass;
+        placed = grid(1.4 * spacing(pass));
+        for (let i = 0; i < rank; i++) placed.add(body[i].p);
       }
-      take(site.p);
-      node.p = [site.p[0] + site.n[0] * 0.003, site.p[1] + site.n[1] * 0.003, site.p[2] + site.n[2] * 0.003];
-      node.n = site.n;
-      node.part = "brain";
+      const half = Math.max(30, (1.5 * M) / size);
+      const found = farthest(placed, () => {
+        const s = Math.round(at * M + (pickSkin() * 2 - 1) * half);
+        const i = byHeight[Math.min(M - 1, s < 0 ? -s : s >= M ? 2 * (M - 1) - s : s)];
+        return { p: Array.from(skin.position.subarray(i * 3, i * 3 + 3)), i };
+      });
+      node.p = found.p;
+      node.n = skin.normal.subarray(found.i * 3, found.i * 3 + 3);
+      node.space = space;
+      node.part = PART_OF_REGION[mesh.region[skin.vertex[found.i]]];
     });
-
-    const body = next.filter((n) => n.region === "body");
-    const slots = assignSlots(body.map((n) => n.item));
-    const M = byHeight.length, window = Math.max(1400, (M / Math.max(1, body.length)) | 0);
-    body.sort((a, b) => slots.get(a.path) - slots.get(b.path) || (a.path < b.path ? -1 : 1));
-    for (const node of body) {
-      const rank = slots.get(node.path) * (M - 1);
-      let i, p;
-      for (let k = 0; k < 20; k++) {
-        const at = Math.round(rank + (hashUnit(node.path + "#" + k) - 0.5) * window);
-        i = byHeight[Math.abs(at) < M ? Math.abs(at) : 2 * (M - 1) - at];
-        p = [skinPos[i * 3] - skinNor[i * 3] * 0.008, skinPos[i * 3 + 1] - skinNor[i * 3 + 1] * 0.008, skinPos[i * 3 + 2] - skinNor[i * 3 + 2] * 0.008];
-        if (free(p[0], p[1], p[2], k < 10 ? 0.022 : k < 16 ? 0.012 : 0.005)) break;
-      }
-      take(p);
-      node.p = p;
-      node.n = skinNor.subarray(i * 3, i * 3 + 3);
-      node.part = PART_OF_REGION[skinRegion[i]];
-    }
 
     const raw = next.filter((n) => n.raw);
     const min = Math.min(0.02, 0.085 / Math.cbrt(raw.length || 1));
+    const inStomach = grid(min);
     for (const node of raw) {
       const random = rng((hashUnit(node.path) * 4294967296) | 0);
       let p;
@@ -351,16 +326,16 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
         const t = 0.08 + random() * 0.84, r = stomachRadius(t) * 0.82 * Math.sqrt(random()), a = random() * Math.PI * 2;
         STOMACH.getPointAt(t, v);
         p = [v.x + Math.cos(a) * r * 0.8, v.y + Math.sin(a) * r * 0.8, v.z + (random() - 0.5) * r];
-        if (free(p[0], p[1], p[2], min)) break;
+        if (inStomach.near(p) >= min * min) break;
       }
-      take(p);
+      inStomach.add(p);
       node.p = p;
       node.n = [0, 0, 0];
+      node.space = min * 1.5;
       node.part = "stomach";
     }
   }
 
-  let loaded = false;
   function setData({ notes = [], raw = [] }) {
     const now = performance.now() / 1000;
     const time = now - dataStart, still = calm.matches;
@@ -370,12 +345,14 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     folders = [...new Set(notes.map(topFolder).filter(Boolean))].sort();
     const next = notes.map((item) => ({ path: item.path, item, region: item.region, raw: false }))
       .concat(raw.filter((r) => r.note === null).map((item) => ({ path: item.path, item, region: "stomach", raw: true })));
-    next.sort((a, b) => (b.item.importance || 0) - (a.item.importance || 0) || (a.path < b.path ? -1 : 1));
+    next.sort((a, b) => a.raw - b.raw || (a.raw ? (a.path < b.path ? -1 : 1) : byRank(a.item, b.item)));
     layout(next);
 
     reserve(next.length);
     byPath = new Map();
     for (const id in counts) counts[id] = 0;
+    // clearly visible with few files, finer as they add up
+    const base = Math.max(3.4, Math.min(9, 7.4 * (200 / next.length) ** 0.28));
     let fresh = 0;
     const freshTotal = next.reduce((s, n) => s + (old.has(n.path) ? 0 : 1), 0);
     next.forEach((node, i) => {
@@ -386,14 +363,13 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
       const start = still ? node.p : known || MOUTH;
       A.position.set(node.p, i * 3);
       A.aFrom.set(start, i * 3);
-      A.aVia.set(known || still ? [(start[0] + node.p[0]) / 2, (start[1] + node.p[1]) / 2, (start[2] + node.p[2]) / 2] : node.raw || node.region !== "body" ? MOUTH : THROAT, i * 3);
+      A.aVia.set(known || still ? [(start[0] + node.p[0]) / 2, (start[1] + node.p[1]) / 2, (start[2] + node.p[2]) / 2] : node.raw || node.region !== "body" || node.part === "head" ? MOUTH : THROAT, i * 3);
       A.aNormal.set(node.n, i * 3);
       A.aDelay[i] = known || still ? 0 : (fresh++ / Math.max(1, freshTotal)) * 1.1;
       const words = node.item.words || 0;
       const grow = 1 + Math.min(1, Math.log10(1 + words / 100) / 1.7) * 0.6;
-      // crowded bodies need smaller dots to stay separate
-      const crowd = Math.max(0.5, Math.min(1, (300 / next.length) ** 0.26));
-      A.aSize[i] = node.raw ? 8.5 * Math.max(0.7, crowd) : (node.region === "brainstem" ? 7.5 : 6.2) * grow * crowd;
+      A.aSize[i] = node.raw ? Math.max(6, base * 1.2) : base * grow * ({ brainstem: 1.1, brain: Math.max(0.78, 1.2 - next.length / 60) }[node.region] || 1); // the brain is small on screen
+      A.aSpace[i] = node.space;
       A.aRing[i] = node.raw ? 1 : 0;
     });
     list = next;
@@ -404,13 +380,6 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     dataEnd = still ? 0 : 2.1;
     U.uTime.value = still ? 99 : 0;
 
-    stomachBag.visible = counts.stomach > 0;
-    const goal = skin(list.filter((n) => n.region === "body").length);
-    if (still) { U.uCov.value = goal.coverage; U.uDen.value = goal.density; fill = null; }
-    else fill = { start: now, ms: loaded ? 0.9 : 2, c0: U.uCov.value, d0: loaded ? U.uDen.value : goal.density, c1: goal.coverage, d1: goal.density };
-    if (!loaded) U.uDen.value = goal.density;
-    loaded = true;
-
     if (selected && !byPath.has(selected)) selected = null;
     if (hovered && !byPath.has(hovered)) hovered = null;
     moved = true;
@@ -419,6 +388,12 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
 
   // Selection, hover, links
   const v = new THREE.Vector3();
+  // CSS size of a dot as the vertex shader draws it.
+  function shownSize(i) {
+    const room = Math.max(1.8, (0.85 * A.aSpace[i] * U.uScale.value) / U.uDpr.value / camera.position.distanceTo(positionOf(i, v)));
+    const size = A.aSize[i] * U.uZoom.value;
+    return A.aDim[i] > 1.5 ? size * 1.7 : Math.min(size, room);
+  }
   function decorate() {
     for (const [ring, path, size] of [[selRing, selected, 11], [hoverRing, hovered, 8]]) {
       const node = path && byPath.get(path);
@@ -426,7 +401,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
       if (!node) continue;
       positionOf(node.index, v).toArray(ring.geometry.attributes.position.array);
       ring.geometry.attributes.position.needsUpdate = true;
-      ring.material.uniforms.uSize.value = A.aSize[node.index] * U.uZoom.value + size;
+      ring.material.uniforms.uSize.value = shownSize(node.index) + size;
     }
     const pos = linkGeo.attributes.position.array;
     let n = 0;
@@ -489,13 +464,6 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
       busy = true;
       moved = true;
     }
-    if (fill) {
-      const t = Math.min(1, (now - fill.start) / fill.ms), e = ease(t);
-      U.uCov.value = fill.c0 + (fill.c1 - fill.c0) * e;
-      U.uDen.value = fill.d0 + (fill.d1 - fill.d0) * e;
-      if (t === 1) fill = null;
-      busy = true;
-    }
     if (flight) {
       const t = flight.ms ? Math.min(1, (performance.now() - flight.start) / flight.ms) : 1, e = ease(t);
       const { s0, s1, t0, t1 } = flight;
@@ -514,11 +482,6 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     const dist = camera.position.distanceTo(controls.target);
     const px = U.uScale.value / U.uDpr.value; // CSS px per metre at 1 m
     U.uZoom.value = Math.min(1.7, Math.max(0.6, ((px / dist) / 420) ** 0.45));
-    // brain dot count follows its size on screen so it never turns into a solid blob
-    const rb = (0.08 * px) / camera.position.distanceTo(BRAIN_CENTRE);
-    const total = brain.geometry.attributes.position.count;
-    brain.geometry.setDrawRange(0, Math.min(total, Math.max(3000, (rb * rb * 2.4) | 0)));
-
     decorate();
     renderer.render(scene, camera);
     if (moved && onAnchors) emitAnchors();
@@ -623,7 +586,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
   function setTheme(name) {
     theme = THEMES[name] || THEMES.dark;
     renderer.setClearColor(theme.bg);
-    U.uInk.value = name === "light" ? 1 : 0;
+    U.uWeight.value = name === "light" ? 1.6 : 1.9;
     // custom shaders write sRGB directly, so keep these colours unconverted
     U.uColor.value.set(theme.ink).convertLinearToSRGB();
     U.uBg.value.set(theme.bg).convertLinearToSRGB();

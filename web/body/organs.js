@@ -1,4 +1,4 @@
-// Procedural organs as dot clouds. Metres, same space as body.bin (feet at y=0, facing +z).
+// The body's surfaces: the baked skin mesh and the procedural organs. Metres, feet at y=0, facing +z.
 import * as THREE from "three";
 
 export function rng(seed) {
@@ -84,33 +84,50 @@ function cerebellum(d, _side, out) {
   return groove;
 }
 
-// Displaced sphere -> area-weighted dots, plus the mesh itself to occlude what is behind.
-function sculpt(shape, side, count, random) {
-  const geo = new THREE.SphereGeometry(1, 200, 150).rotateX(Math.PI / 2);
-  const pos = geo.attributes.position, d = new THREE.Vector3(), p = new THREE.Vector3();
-  const grooves = new Float32Array(pos.count);
-  for (let i = 0; i < pos.count; i++) {
-    d.fromBufferAttribute(pos, i).normalize();
-    grooves[i] = shape(d, side, p);
-    pos.setXYZ(i, p.x, p.y, p.z);
+// web/assets/body.bin, written by scripts/build-body.py.
+export function readBody(buffer) {
+  const [n, m] = new Uint32Array(buffer, 0, 2);
+  const position = Float32Array.from(new Int16Array(buffer, 8, n * 3), (c) => c / 16000);
+  const normal = Float32Array.from(new Int8Array(buffer, 8 + n * 6, n * 3), (c) => c / 127);
+  const region = new Uint8Array(buffer, 8 + n * 9, n);
+  return smoothed({ position, normal, region, index: new Uint16Array(buffer, 8 + n * 10, m) });
+}
+
+// Splits every triangle in four, bulging the new corners along the normals, so silhouettes are not faceted.
+function smoothed({ position, normal, region, index }) {
+  const P = Array.from(position), N = Array.from(normal), R = Array.from(region), out = [], mids = new Map();
+  const mid = (a, b) => {
+    const key = a < b ? a * 65536 + b : b * 65536 + a;
+    if (mids.has(key)) return mids.get(key);
+    const m = [0, 1, 2].map((k) => (position[a * 3 + k] + position[b * 3 + k]) / 2);
+    const lift = [a, b].map((v) => [0, 1, 2].reduce((s, k) => s + (position[v * 3 + k] - m[k]) * normal[v * 3 + k], 0));
+    const n = [0, 1, 2].map((k) => normal[a * 3 + k] + normal[b * 3 + k]), len = Math.hypot(...n) || 1;
+    for (let k = 0; k < 3; k++) {
+      P.push(m[k] + 0.375 * (lift[0] * normal[a * 3 + k] + lift[1] * normal[b * 3 + k]));
+      N.push(n[k] / len);
+    }
+    R.push(region[a]);
+    mids.set(key, R.length - 1);
+    return R.length - 1;
+  };
+  for (let t = 0; t < index.length; t += 3) {
+    const [a, b, c] = index.subarray(t, t + 3), ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+    out.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
   }
-  geo.computeVertexNormals();
-  const index = geo.index.array, nor = geo.attributes.normal.array, P = pos.array;
+  return { position: Float32Array.from(P), normal: Float32Array.from(N), region: Uint8Array.from(R), index: Uint32Array.from(out) };
+}
+
+/** Area-weighted points on a mesh. `vertex` is a corner of the triangle each one lies on. */
+export function sampleSurface({ position: P, normal: N, index }, count, random) {
   const area = new Float64Array(index.length / 3);
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  let total = 0, sign = 0;
+  let total = 0;
   for (let t = 0; t < area.length; t++) {
     a.fromArray(P, index[t * 3] * 3); b.fromArray(P, index[t * 3 + 1] * 3); c.fromArray(P, index[t * 3 + 2] * 3);
-    b.sub(a); c.sub(a);
-    total += b.cross(c).length();
+    total += b.sub(a).cross(c.sub(a)).length() / 2;
     area[t] = total;
   }
-  // mirrored shapes flip the winding, so orient normals by the outermost vertex
-  let far = 0;
-  for (let i = 1; i < pos.count; i++) if (P[i * 3 + 1] > P[far * 3 + 1]) far = i;
-  sign = nor[far * 3 + 1] < 0 ? -1 : 1;
-
-  const out = { position: new Float32Array(count * 3), normal: new Float32Array(count * 3), groove: new Float32Array(count) };
+  const out = { position: new Float32Array(count * 3), normal: new Float32Array(count * 3), vertex: new Uint32Array(count), area: total };
   for (let i = 0; i < count; i++) {
     const r = ((i + random()) / count) * total; // stratified: even spacing, no clumps
     let lo = 0, hi = area.length - 1;
@@ -120,30 +137,44 @@ function sculpt(shape, side, count, random) {
     const i0 = index[lo * 3], i1 = index[lo * 3 + 1], i2 = index[lo * 3 + 2], w = 1 - u - v;
     for (let k = 0; k < 3; k++) {
       out.position[i * 3 + k] = P[i0 * 3 + k] * w + P[i1 * 3 + k] * u + P[i2 * 3 + k] * v;
-      out.normal[i * 3 + k] = sign * (nor[i0 * 3 + k] * w + nor[i1 * 3 + k] * u + nor[i2 * 3 + k] * v);
+      out.normal[i * 3 + k] = N[i0 * 3 + k] * w + N[i1 * 3 + k] * u + N[i2 * 3 + k] * v;
     }
-    out.groove[i] = grooves[i0] * w + grooves[i1] * u + grooves[i2] * v;
-  }
-  return { geo, out };
-}
-
-// Tube with a varying radius along a curve, as random surface samples.
-function tube(curve, radius, count, random, groove = 0) {
-  const out = { position: new Float32Array(count * 3), normal: new Float32Array(count * 3), groove: new Float32Array(count).fill(groove) };
-  const frames = curve.computeFrenetFrames(100, false), p = new THREE.Vector3(), n = new THREE.Vector3();
-  let max = 0;
-  for (let i = 0; i <= 50; i++) max = Math.max(max, radius(i / 50));
-  for (let i = 0; i < count; i++) {
-    let t = random();
-    while (random() * max > radius(t)) t = random();
-    const a = random() * Math.PI * 2, f = Math.round(t * 100);
-    curve.getPointAt(t, p);
-    n.copy(frames.normals[f]).multiplyScalar(Math.cos(a)).addScaledVector(frames.binormals[f], Math.sin(a));
-    p.addScaledVector(n, radius(t));
-    p.toArray(out.position, i * 3);
-    n.toArray(out.normal, i * 3);
+    out.vertex[i] = i0;
   }
   return out;
+}
+
+// Displaced sphere. Normals point outward.
+function sculpt(shape, side) {
+  const geo = new THREE.SphereGeometry(1, 140, 100).rotateX(Math.PI / 2);
+  const pos = geo.attributes.position, d = new THREE.Vector3(), p = new THREE.Vector3();
+  const grooves = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    d.fromBufferAttribute(pos, i).normalize();
+    grooves[i] = shape(d, side, p);
+    pos.setXYZ(i, p.x, p.y, p.z);
+  }
+  geo.computeVertexNormals();
+  geo.setAttribute("groove", new THREE.BufferAttribute(grooves, 1));
+  // mirrored shapes flip the winding, so orient normals by the topmost vertex
+  const nor = geo.attributes.normal.array;
+  let far = 0;
+  for (let i = 1; i < pos.count; i++) if (pos.getY(i) > pos.getY(far)) far = i;
+  if (nor[far * 3 + 1] < 0) for (let i = 0; i < nor.length; i++) nor[i] *= -1;
+  return geo;
+}
+
+// Tube with a varying radius along a curve.
+function tube(curve, radius, segments) {
+  const geo = new THREE.TubeGeometry(curve, segments, 1, 24);
+  const pos = geo.attributes.position, c = new THREE.Vector3(), p = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.floor(i / 25) / segments;
+    curve.getPointAt(t, c);
+    p.fromBufferAttribute(pos, i).sub(c).multiplyScalar(radius(t)).add(c);
+    pos.setXYZ(i, p.x, p.y, p.z);
+  }
+  return geo;
 }
 
 const curveOf = (pts) => new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
@@ -165,49 +196,22 @@ export const stomachRadius = profile([[0, 0.012], [0.14, 0.038], [0.34, 0.052], 
 
 export function makeBrain() {
   const random = rng(11);
-  const parts = [sculpt(cortex, 1, 30000, random), sculpt(cortex, -1, 30000, random), sculpt(cerebellum, 1, 10000, random),
-    sculpt(temporal, 1, 8000, random), sculpt(temporal, -1, 8000, random)];
-  const cord = tube(SPINE, profile([[0, 0.012], [0.05, 0.019], [0.09, 0.016], [0.14, 0.01], [0.25, 0.0058], [1, 0.003]]), 3600, random, 0.3);
-  const clouds = [...parts.map((p) => p.out), cord];
-  const n = clouds.reduce((s, c) => s + c.groove.length, 0);
-  // interleave at random so any prefix is an even sample (lets the draw range follow screen size)
-  const order = Uint32Array.from({ length: n }, (_, i) => i);
-  for (let i = n - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
-  const position = new Float32Array(n * 3), normal = new Float32Array(n * 3), groove = new Float32Array(n);
-  let at = 0;
-  for (const c of clouds)
-    for (let i = 0; i < c.groove.length; i++, at++) {
-      const to = order[at];
-      position.set(c.position.subarray(i * 3, i * 3 + 3), to * 3);
-      normal.set(c.normal.subarray(i * 3, i * 3 + 3), to * 3);
-      groove[to] = c.groove[i];
-    }
-  const geometry = new THREE.BufferGeometry()
-    .setAttribute("position", new THREE.BufferAttribute(position, 3))
-    .setAttribute("normal", new THREE.BufferAttribute(normal, 3))
-    .setAttribute("groove", new THREE.BufferAttribute(groove, 1));
+  const geometries = [sculpt(cortex, 1), sculpt(cortex, -1), sculpt(cerebellum, 1), sculpt(temporal, 1), sculpt(temporal, -1)];
+  geometries.push(tube(SPINE, profile([[0, 0.012], [0.05, 0.019], [0.09, 0.016], [0.14, 0.01], [0.25, 0.0058], [1, 0.003]]), 160));
 
-  // cortex sites where notes may sit: outward or upward faces, not the hidden medial wall or base
+  // cortex sites where notes may sit: outward or upward faces, not the grooves, the hidden medial wall or the base
   const sites = [];
-  for (const [at, sx] of [[0, 1], [1, -1], [3, 1], [4, -1]]) {
-    const c = parts[at].out;
-    for (let i = 0; i < c.groove.length; i += 3) {
-      const nx = c.normal[i * 3] * sx, ny = c.normal[i * 3 + 1], x = c.position[i * 3] * sx;
-      if (c.groove[i] > 0.4 || ny < -0.35 || nx < -0.25 || (x < 0.012 && ny < 0.6)) continue;
-      sites.push({ p: c.position.subarray(i * 3, i * 3 + 3), n: c.normal.subarray(i * 3, i * 3 + 3) });
+  for (const [at, sx, count] of [[0, 1, 5000], [1, -1, 5000], [3, 1, 1000], [4, -1, 1000]]) {
+    const geo = geometries[at];
+    const s = sampleSurface({ position: geo.attributes.position.array, normal: geo.attributes.normal.array, index: geo.index.array }, count, random);
+    for (let i = 0; i < count; i++) {
+      const p = s.position.subarray(i * 3, i * 3 + 3), n = s.normal.subarray(i * 3, i * 3 + 3);
+      const nx = n[0] * sx, ny = n[1], x = p[0] * sx;
+      if (geo.attributes.groove.getX(s.vertex[i]) > 0.4 || ny < -0.35 || nx < -0.25 || (x < 0.012 && ny < 0.6)) continue;
+      sites.push({ p, n });
     }
   }
-  // serpentine order (left front to back, then right back to front) so a run of sites is one lobe-like patch
-  const key = (s) => (s.p[0] > 0 ? BRAIN_CENTRE.z - s.p[2] : 1 + s.p[2]);
-  sites.sort((a, b) => key(a) - key(b));
-
-  return { geometry, sites, occluders: parts.map((p) => p.geo) };
+  return { geometries, sites };
 }
 
-export function makeStomach() {
-  const c = tube(STOMACH, stomachRadius, 2600, rng(5));
-  return new THREE.BufferGeometry()
-    .setAttribute("position", new THREE.BufferAttribute(c.position, 3))
-    .setAttribute("normal", new THREE.BufferAttribute(c.normal, 3))
-    .setAttribute("groove", new THREE.BufferAttribute(c.groove, 1));
-}
+export const makeStomach = () => tube(STOMACH, stomachRadius, 80);

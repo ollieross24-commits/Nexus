@@ -177,10 +177,10 @@ await flow("add a tag", async () => {
 await flow("raising importance moves a note to the brain", async () => {
   const note = vault.state().notes.find((n) => n.region === "body" && n.folder === "Kitchen");
   await open(note.path);
-  await page.locator('#note [data-f="imp"]').fill("80");
-  await until("importance on disk", () => /^importance: 80$/m.test(read(note.path)));
+  await page.locator('#note [data-f="imp"]').fill("100");
+  await until("importance on disk", () => /^importance: 100$/m.test(read(note.path)));
   await until("the brain region", () => vault.note(note.path).region === "brain");
-  await page.locator("#imp-words", { hasText: "Lives in the brain" }).waitFor();
+  await page.locator("#imp-words", { hasText: /^Brain, \d+(st|nd|rd|th) of \d+$/ }).waitFor();
 });
 
 await flow("rename rewrites links", async () => {

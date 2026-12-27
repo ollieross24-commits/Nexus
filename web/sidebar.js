@@ -2,7 +2,7 @@ import { store, on, emit, api, pref, topFolder } from "./core.js";
 import { $, h, iconBtn, virtualList, fail } from "./ui.js";
 import { rank } from "./fuzzy.js";
 
-const REGIONS = [["brainstem", "Brainstem"], ["brain", "Brain"], ["body", "Body"]];
+const REGIONS = [["brain", "Brain"], ["brainstem", "Brainstem"], ["body", "Body"]];
 let view = pref("view") || "regions";
 let filter = null; // {label, paths:Set, key}
 let hits = null;   // full text results for the current query

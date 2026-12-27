@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
-import { autoImportance, regionOf } from "../shared/anatomy.js";
+import { autoImportance, byRank, regionOf } from "../shared/anatomy.js";
 import { parseNote, editNote, findLinks, countWords, excerptOf } from "./markdown.js";
 import { LOG_FOLDER } from "./access.js";
 
@@ -228,7 +228,6 @@ export function createVault(rootDir) {
         tags: note.tags,
         importance,
         pinned: note.pinned !== null,
-        region: regionOf(importance),
         links: out,
         backlinks: back,
         words: note.words,
@@ -237,6 +236,7 @@ export function createVault(rootDir) {
         excerpt: note.excerpt,
       });
     }
+    [...list.values()].sort(byRank).forEach((note, rank) => { note.region = regionOf(rank, list.size); });
     const raw = [...raws.values()].map((r) => ({ ...r, note: digested.get(r.path) ?? null }));
     return (derived = { notes: list, raw });
   }

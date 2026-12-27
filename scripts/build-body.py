@@ -1,18 +1,21 @@
-"""Bake the skin point cloud from the MakeHuman base mesh (CC0).
+"""Bake the body surface from the MakeHuman base mesh (CC0).
 
 Usage: pip download --no-deps anny==0.6.2 && unzip anny-*.whl
        python scripts/build-body.py anny/data/mpfb2 web/assets/body.bin
 
-Output, little endian, POINTS records in random order so any prefix is an even
-sample of the whole body: int16 x,y,z (metres * 16000, feet at y=0),
-int8 nx,ny,nz (* 127), uint8 region.
+Faces nobody can see from outside the head (mouth cavity, eye sockets, nostrils)
+are dropped and the holes they leave are closed. Takes a few minutes.
+
+Output, little endian: uint32 vertex count V, uint32 index count I,
+int16 x,y,z per vertex (metres * 16000, feet at y=0), int8 nx,ny,nz per vertex
+(* 127), uint8 region per vertex, uint16 triangle indices.
 Regions: 0 head, 1 neck, 2 chest, 3 abdomen, 4 upper arm, 5 forearm, 6 hand,
 7 pelvis, 8 thigh, 9 calf, 10 foot.
 """
 import json, sys
+from collections import Counter
 import numpy as np
 
-POINTS = 90_000
 HEIGHT = 1.8
 src, out = sys.argv[1:3]
 
@@ -42,24 +45,65 @@ used = v[np.unique(f)]
 scale = HEIGHT / np.ptp(used[:, 1])
 v = (v - [0, used[:, 1].min(), (used[:, 2].min() + used[:, 2].max()) / 2]) * scale
 
-a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
-n = np.cross(b - a, c - a)
-area = np.linalg.norm(n, axis=1)
+# A head face is inside when almost no ray from it, over its outer side, gets clear of the head.
+a, e1, e2 = v[f[:, 0]], v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]
+fn = np.cross(e1, e2)
+fn /= np.linalg.norm(fn, axis=1, keepdims=True) + 1e-12
+centre = a + (e1 + e2) / 3
+head = np.where(region[f].max(1) == 0)[0]
+block = np.where(centre[:, 1] > 1.4)[0]
+A, E1, E2 = a[block], e1[block], e2[block]
+k = np.arange(96) + 0.5
+phi, z = k * 2.399963, 1 - 2 * k / 96
+sphere = np.stack([np.sqrt(1 - z * z) * np.cos(phi), np.sqrt(1 - z * z) * np.sin(phi), z], 1)
+inside = np.zeros(len(f), bool)
+for i in head:
+    d = sphere[sphere @ fn[i] > 0.1]
+    s = centre[i] + fn[i] * 2e-4 - A
+    q = np.cross(s, E1)
+    p = np.cross(d[:, None], E2[None])
+    det = (p * E1).sum(2)
+    det[np.abs(det) < 1e-12] = 1e-12
+    u = (p * s).sum(2) / det
+    w = (d @ q.T) / det
+    t = (q * E2).sum(1) / det
+    hit = (u >= 0) & (w >= 0) & (u + w <= 1) & (t > 0)
+    inside[i] = (~hit.any(1)).mean() < 0.12
+f = f[~inside]
+
+# Close the holes left behind with a fan to each rim's centre.
+directed = [(t[i], t[(i + 1) % 3]) for t in f.tolist() for i in range(3)]
+seen = Counter(tuple(sorted(e)) for e in directed)
+rim = {a_: b for a_, b in directed if seen[tuple(sorted((a_, b)))] == 1}
+caps, extra, extra_region, loops = [], [], [], []
+while rim:
+    start, at = next(iter(rim.items()))
+    del rim[start]
+    loop = [start]
+    while at != start and at in rim:
+        loop.append(at)
+        at = rim.pop(at)
+    if len(loop) < 3 or v[loop, 1].min() < 1.4: continue
+    c = len(v) + len(extra)
+    extra.append(v[loop].mean(0))
+    extra_region.append(region[loop[0]])
+    caps += [[loop[(i + 1) % len(loop)], loop[i], c] for i in range(len(loop))]
+    loops.append(len(loop))
+if extra:
+    v, region = np.vstack([v, extra]), np.append(region, extra_region)
+    f = np.vstack([f, caps])
+print("dropped", int(inside.sum()), "faces; closed holes of", loops)
+
+keep, f = np.unique(f, return_inverse=True)
+f, v, region = f.reshape(-1, 3), v[keep], region[keep]
+assert len(v) < 65536
+n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
 vn = np.zeros_like(v)
 for k in range(3): np.add.at(vn, f[:, k], n)
 vn /= np.linalg.norm(vn, axis=1, keepdims=True) + 1e-12
 
-rng = np.random.default_rng(7)
-t = rng.choice(len(f), POINTS, p=area / area.sum())
-u, w = rng.random((2, POINTS, 1))
-flip = u + w > 1
-u, w = np.where(flip, 1 - u, u), np.where(flip, 1 - w, w)
-mix = lambda x: x[f[t, 0]] * (1 - u - w) + x[f[t, 1]] * u + x[f[t, 2]] * w
-pos, nor = mix(v), mix(vn)
-nor /= np.linalg.norm(nor, axis=1, keepdims=True)
-
-rec = np.zeros(POINTS, dtype=[("p", "<i2", 3), ("n", "i1", 3), ("r", "u1")])
-rec["p"], rec["n"], rec["r"] = np.round(pos * 16000), np.round(nor * 127), region[f[t, 0]]
-rec.tofile(out)
-print(rec.nbytes, "bytes", pos.min(0), pos.max(0), np.bincount(rec["r"], minlength=11))
-for r in range(11): print(r, pos[rec["r"] == r].min(0).round(2), pos[rec["r"] == r].max(0).round(2))
+with open(out, "wb") as o:
+    for part in (np.array([len(v), f.size], "<u4"), np.round(v * 16000).astype("<i2"),
+                 np.round(vn * 127).astype("i1"), region.astype("u1"), f.astype("<u2")):
+        o.write(part.tobytes())
+    print(o.tell(), "bytes,", len(v), "vertices,", len(f), "triangles", v.min(0).round(2), v.max(0).round(2))

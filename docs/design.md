@@ -4,12 +4,14 @@ Nexus shows a folder of markdown files as a human body. It runs on your own comp
 
 ## What goes where
 
-- **Importance** is a number from 0 to 100, kept in a note's frontmatter as `importance`. A note without one gets an automatic score of at most 89.
-- **Brainstem** holds notes scoring 90 or more. The user or the AI put them there on purpose.
-- **Brain** holds 70 to 89.
-- **Body** holds the rest. The highest scoring notes sit at the neck, and the fill runs down to the feet.
-- **Skin** gets denser as files are added. The first 120 body files extend the fill from neck to feet. After that, extra files thicken it.
-- **Stomach** holds raw items that have not been digested: links, PDFs, images, text and other files.
+Every dot on screen is exactly one file. Skin, brain, brainstem and stomach are drawn as faint contour surfaces, never as dots.
+
+- **Importance** is a number from 0 to 100, kept in a note's frontmatter as `importance`. A note without one gets an automatic score of at most 89, so a hand-set 100 outranks every automatic one.
+- **Rank** orders all notes by importance, highest first, ties by path. The rank alone decides the place.
+- **Brain** holds the top ranks: 40 notes, or 12% of all if that is more.
+- **Brainstem** holds the next 12, or 4% if that is more. So the first 52 notes stay inside the head.
+- **Body** holds all others, in passes from the crown to the feet. Pass 1 has 96 places spread evenly over the skin area from top to bottom, and each later pass has twice as many as the one before. A growing vault first reaches the feet, then gets denser, again from the head down. Adding a less important note moves nobody while the room sizes stay the same.
+- **Stomach** holds raw items that have not been digested: links, PDFs, images, text and other files. They are ring dots.
 
 ## Digesting
 
@@ -46,7 +48,7 @@ An optional log of what the user does on this computer, for themselves. macOS on
 
 | Path | Job |
 |---|---|
-| `shared/anatomy.js` | Pure functions: importance to region, slot order, skin density. Used by server and browser. |
+| `shared/anatomy.js` | Pure functions: rank, room in each region, a body note's pass and height. Used by server and browser. |
 | `server/access.js` | Which sections AI may read |
 | `server/tracker.js`, `server/mac/` | The activity log |
 | `server/index.js` | Command line entry: `nexus [folder] [--port 4177] [--no-open] [--demo]` |
@@ -57,7 +59,7 @@ An optional log of what the user does on this computer, for themselves. macOS on
 | `web/index.html`, `web/styles.css`, `web/app.js` (plus small modules) | Interface |
 | `web/body.js` | three.js body |
 | `mac/` | The Mac app and its installer |
-| `web/assets/body.bin` | Skin points, baked by `scripts/build-body.py` from a CC0 mesh |
+| `web/assets/body.bin` | Skin mesh, baked by `scripts/build-body.py` from a CC0 mesh |
 
 No build step. The browser loads ES modules, and an import map points `three`, `marked` and `dompurify` at `/vendor/...`, which the server maps to an explicit list of files in `node_modules`.
 
@@ -85,7 +87,7 @@ JSON unless noted. Errors are `{ "error": "sentence for the user" }` with a fitt
 ```
 Note = { path, title, folder, tags: [], importance, pinned, region, links: [path], backlinks: [path],
          words, mtime, source, excerpt }
-       region: "brainstem" | "brain" | "body"; pinned: importance is set in frontmatter
+       region: "brainstem" | "brain" | "body", from the note's rank; pinned: importance is set in frontmatter
 Raw  = { path, kind: "link"|"pdf"|"image"|"text"|"file", name, url, size, mtime, note }
        note: path of the note digested from it, or null
 Job  = { id, kind: "digest"|"sort"|"rewrite", path, status: "queued"|"running"|"done"|"failed"|"cancelled",
@@ -149,14 +151,14 @@ body.dispose();
 ```
 
 `onAnchors` fires when the view changes, at most once a frame, with
-`[{ id: "brainstem"|"brain"|"neck"|"chest"|"abdomen"|"stomach"|"arms"|"legs"|"feet", x, y, visible, count }]` in CSS pixels, so the page can draw anatomical callouts with leader lines.
+`[{ id: "brainstem"|"brain"|"head"|"neck"|"chest"|"abdomen"|"stomach"|"arms"|"legs"|"feet", x, y, visible, count }]` in CSS pixels, so the page can draw anatomical callouts with leader lines.
 
 ## Look
 
 - **Product.** A private place for markdown and raw files, for someone who hoards notes and wants to see them.
 - **Character.** Anatomical, exact, a little uncanny.
-- **World.** The stippled plate in an anatomy atlas, where more dots mean denser flesh.
+- **World.** A plate in an anatomy atlas: a thin pencil contour, stippled with the files.
 - **Moments.** The body itself. Nothing else on the page is colourful.
 - **Signature.** Thin leader lines with small serif captions, as on an atlas plate.
 
-Dark theme is the default, on neutral graphite with ivory skin dots. The light theme is ink dots on bone paper. Newsreader sets captions and note titles, Instrument Sans sets the interface. One vermilion accent marks selection and the brainstem. No glow, no gradients, no emoji.
+Dark theme is the default, ivory contour on neutral graphite. The light theme is ink on bone paper. Surfaces are nearly clear face on and end in a fine line at the silhouette, with only the nearest surface of each layer showing. Dots carry the picture: folder colours, large when files are few, small and separate at thousands, faint on the far side. Newsreader sets captions and note titles, Instrument Sans sets the interface. One vermilion accent marks selection and the brainstem. No glow, no gradients, no emoji.
