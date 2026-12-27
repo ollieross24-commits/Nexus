@@ -99,3 +99,8 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     server.closeAllConnections();
   });
 }
+// The Mac app holds the other end of stdin, so its end means the app is gone, however it went.
+if (process.env.NEXUS_PARENT === "stdin") {
+  const stop = () => process.emit("SIGTERM");
+  process.stdin.on("end", stop).on("error", stop).resume();
+}

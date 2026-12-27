@@ -13,6 +13,18 @@ Your markdown files as a human body. It is open source and runs on your own comp
 
 ## Run it
 
+### Install on a Mac
+
+You need macOS 13.5 or newer. Node is included.
+
+1. Download [Nexus.dmg](https://github.com/ollieross24-commits/nexus/releases/latest/download/Nexus.dmg) and open it.
+2. Drag Nexus to Applications.
+3. Open Nexus from Applications.
+
+Nexus is not notarized by Apple, so the first time macOS says it could not verify that Nexus is free of malware. Click **Done**, not Move to Trash. Open **System Settings**, choose **Privacy & Security**, scroll down to Security and click **Open Anyway** (the button stays for about an hour). Confirm with your password. After that Nexus opens normally.
+
+### Run from source
+
 You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```
