@@ -188,6 +188,26 @@ export function createApp({ vault, ai, port }) {
     "POST /api/jobs/cancel": () => (ai.cancel(), {}),
   };
 
+  // Newline-delimited JSON: progress lines, then the answer or an error.
+  async function answer(req, res) {
+    const { question } = await readJSON(req);
+    const controller = new AbortController();
+    res.on("close", () => controller.abort()); // also fires after a finished answer, where it does nothing
+    if (res.destroyed) return;
+    const line = (data) => {
+      if (!res.headersSent) res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" });
+      res.write(`${JSON.stringify(data)}\n`);
+    };
+    try {
+      line(await ai.ask(question, { signal: controller.signal, onStep: line }));
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (!res.headersSent) throw error;
+      line({ error: error.message });
+    }
+    res.end();
+  }
+
   function events(req, res) {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
     res.write(": hello\n\n");
@@ -234,6 +254,7 @@ export function createApp({ vault, ai, port }) {
 
     if (pathname.startsWith("/api/")) {
       if (pathname === "/api/events" && req.method === "GET") return events(req, res);
+      if (pathname === "/api/ask" && req.method === "POST") return answer(req, res);
       const route = routes[`${req.method} ${pathname}`];
       if (!route) throw fail(404, "Not found.");
       const body = req.method === "GET" || req.method === "DELETE" || pathname === "/api/raw" ? {} : await readJSON(req);

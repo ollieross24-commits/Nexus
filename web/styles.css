@@ -185,6 +185,15 @@ output { font-size: 13px; color: var(--sec); }
 .md :is(th, td) { border: 1px solid var(--line); padding: 4px 8px; text-align: left; overflow-wrap: normal; }
 .md th { font-weight: 500; }
 a.wiki.missing { color: var(--muted); text-decoration-style: dashed; }
+.ask-form { display: grid; gap: 8px; justify-items: end; margin-top: 16px; }
+.ask-form textarea { width: 100%; min-height: 72px; max-height: 240px; resize: vertical; padding: 8px 12px; }
+.ask-form .btn:disabled { opacity: .5; cursor: default; }
+.ask-status { margin-top: 12px; color: var(--sec); }
+.ask-status:empty { margin: 0; }
+.answer { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.answer > .md:focus { outline: none; }
+.answer > p { margin-top: 12px; }
+.answer > .row { margin-top: 24px; }
 .links { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .links h3 { font-size: 13px; color: var(--sec); margin-bottom: 8px; }
 .links h3 .count { margin-left: 8px; }

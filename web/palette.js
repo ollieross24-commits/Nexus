@@ -3,7 +3,7 @@ import { api, store, emit } from "./core.js";
 import { h, virtualList, fail } from "./ui.js";
 import { rank } from "./fuzzy.js";
 
-export function openPalette(commands) {
+export function openPalette(commands, askNow) {
   if (document.querySelector("dialog[open]")) return;
   const input = h("input.input", { type: "text", placeholder: "Search notes and commands", "aria-label": "Search notes and commands", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list", autocomplete: "off" });
   const box = h("div", { id: "palette-list" });
@@ -26,6 +26,7 @@ export function openPalette(commands) {
       ...found.filter((hit) => !seen.has(hit.path) && store.byPath.has(hit.path))
         .map((hit) => ({ key: hit.path, label: store.byPath.get(hit.path).title, sub: hit.snippet, run: pick(() => emit("open", hit.path)) })),
     ];
+    if (q && (q.endsWith("?") || !rows.length)) rows.unshift({ key: "ask", label: `Ask: ${q}`, sub: "Answer from your notes", run: pick(() => askNow(q)) });
     list.set(rows, { height: 48 });
     input.setAttribute("aria-activedescendant", box.getAttribute("aria-activedescendant") || "");
   };

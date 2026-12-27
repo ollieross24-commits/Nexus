@@ -15,6 +15,10 @@ Nexus shows a folder of markdown files as a human body. It runs on your own comp
 
 Digesting reads a raw item, writes a new note from it, then names, sorts and tags that note. The raw file is never changed. Sonnet does the writing, Haiku does the naming, sorting and tagging. Nothing is sent anywhere until the user presses the button.
 
+## Asking
+
+Haiku gets one line per note and picks up to 20. The 5 best notes matching any meaningful word of the question are added. Sonnet reads the chosen notes, up to 400,000 characters of whole notes, and answers only from them, citing with wikilinks. The sources are the links that resolve to a note; other bracket links become plain text. `partial` says that something was left out for size.
+
 ## Parts
 
 | Path | Job |
@@ -24,7 +28,7 @@ Digesting reads a raw item, writes a new note from it, then names, sorts and tag
 | `server/app.js` | HTTP routes, static files, server-sent events |
 | `server/vault.js` | Scans, watches, reads and writes the folder |
 | `server/extract.js` | Raw file or link to plain text |
-| `server/ai.js` | Claude calls and the job queue |
+| `server/ai.js` | Claude calls, the job queue and questions |
 | `web/index.html`, `web/styles.css`, `web/app.js` (plus small modules) | Interface |
 | `web/body.js` | three.js body |
 | `web/assets/body.bin` | Skin points, baked by `scripts/build-body.py` from a CC0 mesh |
@@ -74,6 +78,10 @@ GET    /raw-file/<path>            the raw bytes, for previews
 POST   /api/digest                 { paths: [raw] } -> { jobs }
 POST   /api/organize               { paths: [note], rewrite: boolean } -> { jobs }
 POST   /api/jobs/cancel            {} cancels queued jobs and aborts running ones
+POST   /api/ask                    { question } (1 to 2,000 characters) -> newline-delimited JSON:
+                                   { step: "choosing" }, { step: "reading", count }, then { answer, sources: [path], partial? }
+                                   or { error }. 400, 429 (two already running) and 503 come back as plain errors.
+                                   Closing the connection cancels it. Writes nothing.
 GET    /api/events                 SSE. event "state": refetch /api/state. event "job": data is a Job
 ```
 

@@ -32,12 +32,14 @@ Add `--port 5000` to choose a port, or `--no-open` to keep the browser closed.
 
 ## Turn on the AI
 
-Everything except digesting, sorting and rewriting works without AI. For those, use either one:
+Everything except digesting, sorting, rewriting and asking works without AI. For those, use either one:
 
 - **Claude Code:** install it and sign in. Nexus finds the `claude` command by itself.
 - **An Anthropic API key:** set `ANTHROPIC_API_KEY` before you start Nexus. Usage is billed to that key.
 
-Claude Haiku names, sorts and tags. Claude Sonnet writes. Change them with `NEXUS_SORT_MODEL` and `NEXUS_WRITE_MODEL`, or turn AI off with `NEXUS_AI=off`.
+- **Ask your notes:** press `?` and ask a question. The answer comes only from your notes and links to them. It sends a short list of all your notes, then the ones that may hold the answer.
+
+Claude Haiku names, sorts, tags and picks notes. Claude Sonnet writes. Change them with `NEXUS_SORT_MODEL` and `NEXUS_WRITE_MODEL`, or turn AI off with `NEXUS_AI=off`.
 
 ## Your files
 

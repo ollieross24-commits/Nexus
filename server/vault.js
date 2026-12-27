@@ -456,22 +456,24 @@ export function createVault(rootDir) {
     return meta.path;
   }
 
-  function search(query) {
-    const terms = String(query).toLowerCase().split(/\s+/).filter(Boolean).slice(0, 10);
+  /** Every word must match, unless `any`: then one is enough and notes matching more words rank higher. */
+  function search(query, { any = false } = {}) {
+    const terms = String(query).toLowerCase().split(/\s+/).filter(Boolean).slice(0, any ? 30 : 10);
     if (!terms.length) return [];
     const hits = [];
     for (const note of notes.values()) {
       const title = note.title.toLowerCase();
       const where = note.path.toLowerCase();
       const tags = note.tags.join(" ").toLowerCase();
-      let score = 0;
-      const all = terms.every((term) => {
+      let score = 0, matched = 0;
+      for (const term of terms) {
         let found = (title.includes(term) ? 100 : 0) + (tags.includes(term) ? 30 : 0) + (where.includes(term) ? 20 : 0);
         for (let i = note.lower.indexOf(term), n = 0; i >= 0 && n < 10; i = note.lower.indexOf(term, i + term.length), n++) found++;
-        score += found;
-        return found > 0;
-      });
-      if (!all) continue;
+        if (found) matched++;
+        else if (!any) break;
+        score += found + (any && found ? 100 : 0);
+      }
+      if (any ? !matched : matched < terms.length) continue;
       const start = note.text.length - parseNote(note.text).body.length;
       const at = note.lower.indexOf(terms[0], start);
       const from = Math.max(start, at - 40);
@@ -527,6 +529,9 @@ export function createVault(rootDir) {
     scan, watch, close, safe, get, create, patch, save, update, addRaw, tempFile, trash, restore, search,
     onChange: (listener) => listeners.add(listener),
     state: () => ({ notes: [...derive().notes.values()], raw: derive().raw }),
+    // For asking: the last scan's text and the same link rules the graph uses, without rescanning per note.
+    body: (rel) => parseNote(notes.get(rel).text).body,
+    resolver: () => buildResolver(notes.keys()),
     note: (rel) => derive().notes.get(rel),
     raw: (rel) => need(raws, rel, "raw"),
   };

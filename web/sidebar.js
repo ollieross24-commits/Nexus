@@ -128,7 +128,8 @@ export function render() {
   $("#filter").hidden = !filter;
   $("#filter-label").textContent = filter?.label || "";
   chips();
-  store.body?.setFocus(filter ? filter.paths : query ? new Set(searchRows(query, notes).map((r) => r.key)) : null);
+  // The sources of an answer stay lit until the panel closes; a filter or search takes over meanwhile.
+  store.body?.setFocus(filter ? filter.paths : query ? new Set(searchRows(query, notes).map((r) => r.key)) : store.askFocus ?? null);
 }
 
 export function initSidebar() {

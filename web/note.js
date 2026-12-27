@@ -106,7 +106,7 @@ function patch(fields) {
       x.text = x.note.text;
       if (x === s && x.note.path !== before) {
         store.openPath = x.note.path;
-        history.replaceState(null, "", "#note=" + enc(x.note.path));
+        history.replaceState(history.state, "", "#note=" + enc(x.note.path));
       }
       await refresh();
       if (x === s) { render(); store.body?.select(x.note.path); }
@@ -208,6 +208,8 @@ function render() {
     { label: "Delete", run: remove },
   ]), { "aria-haspopup": "menu", "aria-expanded": "false", "data-f": "more" });
   const head = h("header.note-head", {},
+    // Opened from an answer: the browser's Back does the same.
+    history.state?.ask && h("button.btn.small", { "data-f": "back", onclick: () => history.back() }, "Back"),
     h("button.btn.small", { "data-f": "edit", onclick: async () => {
       if (s.editing) {
         if (s.conflict || !(await flush())) return;
@@ -270,7 +272,7 @@ async function sync() {
   if (job?.note && job.note !== x.note.path) {
     if (!store.byPath.has(job.note)) return;
     x.note.path = store.openPath = job.note;
-    history.replaceState(null, "", "#note=" + enc(job.note));
+    history.replaceState(history.state, "", "#note=" + enc(job.note));
   } else if (!store.byPath.has(x.note.path)) return emit("close");
   try {
     const fresh = await api("GET", "/api/note?path=" + enc(x.note.path));

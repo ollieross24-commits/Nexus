@@ -21,7 +21,9 @@ process.on("exit", () => fs.rmSync(path.dirname(dir), { recursive: true, force: 
 let made = 0;
 const provider = {
   name: "api",
-  async complete({ schema }) {
+  async complete({ schema, system }) {
+    if (schema?.properties.notes) return { notes: [] };
+    if (system.startsWith("You answer a question")) return "It is set out in [[Weekly rhythm]].";
     return schema
       ? { title: `Smoke digest ${++made}`, folder: "Ideas", tags: ["smoke"], importance: 30 }
       : "Written by the fake provider.";
@@ -227,6 +229,32 @@ await flow("palette runs Toggle theme", async () => {
   await page.fill(".palette input", "toggle theme");
   await page.press(".palette input", "Enter");
   await until("the light theme", async () => (await page.getAttribute("html", "data-theme")) === "light");
+});
+
+await flow("ask through the palette, open a source, go back", async () => {
+  const question = "What is my weekly rhythm?";
+  await page.keyboard.press("Control+k");
+  await page.fill(".palette input", question);
+  await page.press(".palette input", "Enter");
+  await page.click("dialog button.primary"); // asking is agreed to separately
+  await page.locator("#note .answer", { hasText: "It is set out in" }).waitFor();
+  await until("focus on the answer", () => page.evaluate(() => document.activeElement.matches(".answer .md")));
+  await page.click('#note .links button:has-text("Weekly rhythm")');
+  await until("the source note", async () => (await page.textContent("#note .path")) === "Weekly rhythm.md");
+  await page.click('#note [data-f="back"]');
+  await page.locator("#note .answer").waitFor();
+  assert.equal(await page.inputValue("#ask-input"), question);
+  await page.click('#note .answer a.wiki');
+  await page.locator('#note [data-f="back"]').waitFor();
+  await page.goBack();
+  await page.locator("#note .answer").waitFor();
+  await page.click('#note button:has-text("Save as note")');
+  await until("the saved note", () => has("What is my weekly rhythm.md"));
+  assert.match(read("What is my weekly rhythm.md"), /tags: \[\s*answer\s*\][\s\S]*\[\[Weekly rhythm\]\]/);
+  await page.click('#note [data-f="back"]');
+  await page.locator("#note .answer").waitFor();
+  await page.click('#note [aria-label="Close"]');
+  await page.locator("#note").waitFor({ state: "hidden" });
 });
 
 await flow("phone width sheets", async () => {

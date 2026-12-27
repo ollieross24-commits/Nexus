@@ -68,10 +68,11 @@ const organVertex = `
 
 const inkFragment = `
   uniform vec3 uColor;
+  uniform float uDim;
   varying float vA, vSize;
   ${DOT}
   void main() {
-    gl_FragColor = vec4(uColor, vA * dotMask(vSize));
+    gl_FragColor = vec4(uColor, vA * uDim * dotMask(vSize));
   }`;
 
 const nodeVertex = `
@@ -86,9 +87,10 @@ const nodeVertex = `
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     float facing = dot(normalize(normalMatrix * aNormal + vec3(0.0, 0.0, 1e-5)), normalize(-mv.xyz));
     bool free = dot(aNormal, aNormal) < 0.5;
-    vA = aDim * (free ? 1.0 : mix(0.16, 1.0, smoothstep(-0.25, 0.2, facing))) * step(aDelay, uTime);
+    float lit = step(1.5, aDim); // one of a few notes in focus: larger, and seen through the body
+    vA = min(aDim, 1.0) * (free || lit > 0.5 ? 1.0 : mix(0.16, 1.0, smoothstep(-0.25, 0.2, facing))) * step(aDelay, uTime);
     vColor = color; vRing = aRing;
-    vSize = aSize * uZoom * uDpr;
+    vSize = aSize * (1.0 + 0.7 * lit) * uZoom * uDpr;
     gl_PointSize = vSize + 2.0;
     gl_Position = projectionMatrix * mv;
   }`;
@@ -152,7 +154,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
 
   const U = {
     uScale: { value: 1000 }, uDpr: { value: 1 }, uInk: { value: 0 }, uColor: { value: new THREE.Color() },
-    uBg: { value: new THREE.Color() }, uCov: { value: 0 }, uDen: { value: 0 }, uTime: { value: 99 }, uZoom: { value: 1 },
+    uBg: { value: new THREE.Color() }, uCov: { value: 0 }, uDen: { value: 0 }, uTime: { value: 99 }, uZoom: { value: 1 }, uDim: { value: 1 },
   };
   const inkMaterial = (vertexShader, extra) => new THREE.ShaderMaterial({
     uniforms: { ...U, ...extra }, vertexShader, fragmentShader: inkFragment, transparent: true, depthWrite: false,
@@ -252,11 +254,13 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
 
   const tmpColor = new THREE.Color();
   function paint() {
+    const few = focus && focus.size > 0 && focus.size <= 20;
+    U.uDim.value = focus ? 0.4 : 1;
     list.forEach((node, i) => {
       tmpColor.set(node.region === "brainstem" ? theme.accent : node.raw ? theme.ink : colorOf(node.item));
       // raw ShaderMaterial output is sRGB already
       tmpColor.convertLinearToSRGB().toArray(A.color, i * 3);
-      A.aDim[i] = !focus || focus.has(node.path) ? 1 : 0.1;
+      A.aDim[i] = !focus ? 1 : focus.has(node.path) ? (few ? 2 : 1) : 0.1;
     });
     if (capacity) nodes.geometry.attributes.color.needsUpdate = nodes.geometry.attributes.aDim.needsUpdate = true;
   }

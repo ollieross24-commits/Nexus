@@ -12,8 +12,8 @@ const latestJob = (path) => store.state.jobs.findLast((j) => j.path === path);
 const active = (j) => j && (j.status === "queued" || j.status === "running");
 export const pending = () => store.state.raw.filter((r) => !r.note && !active(latestJob(r.path)));
 
-/** Resolves true when an AI request may be sent. */
-export async function consent() {
+/** Resolves true when an AI request may be sent. Asking sends more than what was chosen, so it is agreed to separately. */
+export async function consent(asking = false) {
   const { provider, writeModel, sortModel } = store.state.ai;
   if (!provider) {
     await dialog({
@@ -23,18 +23,23 @@ export async function consent() {
     });
     return false;
   }
-  if (pref("consent." + provider)) return true;
+  const key = `consent.${asking ? "ask." : ""}${provider}`;
+  if (pref(key)) return true;
   const via = provider === "claude-cli" ? "using your Claude Code sign-in" : "using your Anthropic API key";
   const res = await dialog({
     title: "Send to Anthropic?",
     body: [
-      h("p", {}, `What you choose goes to Anthropic, ${via}. For most files that is their text. Images and scanned PDFs are sent whole.`),
-      h("p.muted", {}, `Writing uses ${writeModel}. Naming, sorting and tagging use ${sortModel}. Nothing is sent until you press a button like this one.`),
+      h("p", {}, asking
+        ? `Your question goes to Anthropic, ${via}, with a short list of all your notes (title, folder, tags and first words). The notes that may answer it are then sent whole.`
+        : `What you choose goes to Anthropic, ${via}. For most files that is their text. Images and scanned PDFs are sent whole.`),
+      h("p.muted", {}, asking
+        ? `Choosing notes uses ${sortModel}. Answering uses ${writeModel}. Nothing is sent until you press a button like this one.`
+        : `Writing uses ${writeModel}. Naming, sorting and tagging use ${sortModel}. Nothing is sent until you press a button like this one.`),
     ],
     actions: [{ label: "Cancel", value: "" }, { label: "Send", value: "ok", primary: true }],
   });
   if (res !== "ok") return false;
-  pref("consent." + provider, "yes");
+  pref(key, "yes");
   return true;
 }
 

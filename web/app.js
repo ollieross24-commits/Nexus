@@ -4,6 +4,7 @@ import { initSidebar, setFilter, clearFilter, setMode, render as renderSidebar }
 import { initStomach, digestAll, runJobs, render as renderStomach } from "./stomach.js";
 import { initNote, show, closeWide } from "./note.js";
 import { openPalette } from "./palette.js";
+import { initAsk, openAsk, askOpen } from "./ask.js";
 import { initCallouts } from "./callouts.js";
 
 for (const el of document.querySelectorAll("[data-icon]")) el.prepend(icon(el.dataset.icon));
@@ -33,7 +34,7 @@ function go(where) {
   for (const b of $("#bar").children) b.setAttribute("aria-current", String(b.dataset.go === where));
   if (where === "stomach") setMode("stomach");
   if (where === "files") setMode("notes");
-  if (where === "body" && store.openPath) emit("close");
+  if (where === "body" && (store.openPath || askOpen())) emit("close");
 }
 
 /* Routing: the hash holds the open note, so reload returns to it and Back works. */
@@ -194,6 +195,7 @@ function toggleTurn() {
 
 const commands = [
   { label: "New note", run: newNote },
+  { label: "Ask", run: () => openAsk() },
   { label: "Digest all", run: () => { emit("show-stomach"); digestAll(); } },
   { label: "Sort all notes with AI", run: () => runJobs("/api/organize", { paths: store.state.notes.map((n) => n.path), rewrite: false }) },
   { label: "Toggle theme", run: toggleTheme },
@@ -202,14 +204,16 @@ const commands = [
   { label: "Toggle turning", run: toggleTurn },
 ];
 
+const palette = () => openPalette(commands, (question) => openAsk(question));
+
 /* Keyboard */
 addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(commands); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); return; }
   if (document.querySelector("dialog[open]") || e.defaultPrevented) return;
   if (e.key === "Escape") {
     // Topmost first: menu, wide panel, note, sheet, filter.
     if (closeMenu() || closeWide()) return;
-    if (store.openPath) { emit("close"); $("#list").focus(); }
+    if (store.openPath || askOpen()) { emit("close"); $("#list").focus(); }
     else if (narrow.matches && document.body.dataset.sheet !== "body") go("body");
     else if (!clearFilter()) { store.body?.setFocus(null); document.activeElement.blur(); }
     return;
@@ -221,12 +225,14 @@ addEventListener("keydown", (e) => {
     setMode("notes");
     $("#search").focus();
   } else if (e.key.toLowerCase() === "n") { e.preventDefault(); newNote(); }
+  else if (e.key === "?") { e.preventDefault(); openAsk(); }
 });
 
 $("#new-note").addEventListener("click", newNote);
 $("#empty-new").addEventListener("click", newNote);
 $("#empty-raw").addEventListener("click", () => { emit("show-stomach"); $("#file").click(); });
-$("#commands").addEventListener("click", () => openPalette(commands));
+$("#commands").addEventListener("click", palette);
+$("#ask").addEventListener("click", () => openAsk());
 $("#theme").addEventListener("click", toggleTheme);
 $("#turn").addEventListener("click", toggleTurn);
 for (const b of document.querySelectorAll("[data-cam]")) b.addEventListener("click", () => store.body?.view(b.dataset.cam));
@@ -236,6 +242,7 @@ on("opened", (path) => { if (path) $("#tip").hidden = true; else if (narrow.matc
 initSidebar();
 initStomach();
 initNote();
+initAsk();
 on("state", () => { drawBody(); drawJobs(); });
 go("body");
 refresh().then(() => show(hashPath())).catch(() => emit("down", true));
