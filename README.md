@@ -44,7 +44,7 @@ Claude Haiku names, sorts and tags. Claude Sonnet writes. Change them with `NEXU
 - Notes stay ordinary `.md` files. Nexus keeps importance, tags and source in the frontmatter at the top of a note, and leaves any other keys alone.
 - Raw files go in `raw/` and are never changed. Digesting one writes a new note that links back to it.
 - Before Nexus changes a note, it saves the old version in `.nexus/history/`. Deleted files go to `.nexus/trash/`.
-- Text is sent to Anthropic only when you press an AI button. Nexus asks the first time.
+- Notes and raw items go to Anthropic only when you press an AI button, and Nexus asks the first time. Most files are sent as text. Images and scanned PDFs are sent whole.
 - When you digest a link, your computer fetches that page.
 - The server only answers to your own computer.
 

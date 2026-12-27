@@ -22,14 +22,15 @@ function setTheme(theme) {
 const toggleTheme = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 setTheme(pref("theme") || "dark");
 
-/* Panels on small screens */
-function go(where) {
-  document.body.dataset.sheet = where;
-  // A caption on a turning body is a moving target, so hold still while one is pointed at or focused.
+// A caption on a turning body is a moving target, so hold still while one is pointed at or focused.
 for (const [type, held] of [["pointerover", true], ["focusin", true], ["pointerout", false], ["focusout", false]]) {
   $("#callouts").addEventListener(type, () => store.body?.setAutoTurn(!held && turning));
 }
-for (const b of $("#bar").children) b.setAttribute("aria-current", String(b.dataset.go === where));
+
+/* Panels on small screens */
+function go(where) {
+  document.body.dataset.sheet = where;
+  for (const b of $("#bar").children) b.setAttribute("aria-current", String(b.dataset.go === where));
   if (where === "stomach") setMode("stomach");
   if (where === "files") setMode("notes");
   if (where === "body" && store.openPath) emit("close");

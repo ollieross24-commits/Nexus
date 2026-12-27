@@ -28,7 +28,7 @@ export async function consent() {
   const res = await dialog({
     title: "Send to Anthropic?",
     body: [
-      h("p", {}, `The text of the files you choose goes to Anthropic, ${via}.`),
+      h("p", {}, `What you choose goes to Anthropic, ${via}. For most files that is their text. Images and scanned PDFs are sent whole.`),
       h("p.muted", {}, `Writing uses ${writeModel}. Naming, sorting and tagging use ${sortModel}. Nothing is sent until you press a button like this one.`),
     ],
     actions: [{ label: "Cancel", value: "" }, { label: "Send", value: "ok", primary: true }],
@@ -90,7 +90,9 @@ export async function addText(value) {
   const text = value.trim();
   if (!text) return;
   emit("show-stomach");
-  await api("POST", isUrl(text) ? "/api/raw/link" : "/api/raw/text", isUrl(text) ? { url: text } : { text });
+  const words = text.split(/\s+/);
+  if (words.every(isUrl)) for (const url of words) await api("POST", "/api/raw/link", { url });
+  else await api("POST", "/api/raw/text", { text });
   await refresh();
 }
 
