@@ -4,29 +4,30 @@ permissions: { contents: read }
 concurrency: { group: diagnose, cancel-in-progress: true }
 jobs:
   gatekeeper:
-    strategy: { fail-fast: false, matrix: { os: [macos-15-intel] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    runs-on: xcode-27
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: |
-          sw_vers; dmg=~/Downloads/Nexus.dmg
+          sw_vers; dmg=~/Downloads/Nexus.dmg; app=/Applications/Nexus.app
           curl -fsSL -o $dmg https://github.com/ollieross24-commits/nexus/releases/download/v0.1.0/Nexus.dmg
           swiftc mac/read-screen.swift -o /tmp/read
-          see() { sleep 14; screencapture -x /tmp/s.png; echo "=== $1"; /tmp/read /tmp/s.png 2>/dev/null | grep -vxE "Finder|File|Edit|View|Go|Window|Help"; pkill -9 Nexus; killall CoreServicesUIAgent; sleep 2; }
+          see() { sleep 14; screencapture -x /tmp/s.png; echo "=== $1"; /tmp/read /tmp/s.png 2>/dev/null | grep -vxE "Finder|File|Edit|View|Go|Window|Help"; pgrep -x Nexus >/dev/null && echo RUNNING; pkill -9 -x Nexus; pkill -9 -x Tiny; killall CoreServicesUIAgent; sleep 2; }
+          mark() { xattr -r -w com.apple.quarantine "$1;$(printf %x $(date +%s));Safari;" "$2"; }
           mkdir /tmp/m; hdiutil attach $dmg -nobrowse -quiet -mountpoint /tmp/m
-          for flag in 0081 0082 0083 0086 0181 0281 0381 00c1 none; do
-            rm -rf /Applications/Nexus.app; cp -R /tmp/m/Nexus.app /Applications/
-            [ $flag = none ] || xattr -r -w com.apple.quarantine "$flag;$(printf %x $(date +%s));Claude;" /Applications/Nexus.app
-            open /Applications/Nexus.app & see "app with flag $flag"
-          done
-          hdiutil detach /tmp/m -quiet; rm -rf /Applications/Nexus.app
-          for flag in 0081 0082 0086; do
-            xattr -w com.apple.quarantine "$flag;$(printf %x $(date +%s));Claude;" $dmg
-            open $dmg; see "image with flag $flag"; ls /Volumes
-            cp -R /Volumes/Nexus/Nexus.app /Applications/ ; xattr -l /Applications/Nexus.app
-            open /Volumes/Nexus/Nexus.app & see "app inside that image"
-            hdiutil detach /Volumes/Nexus -quiet; rm -rf /Applications/Nexus.app
-          done
-          head -c 120000000 $dmg > ~/Downloads/Half.dmg; open ~/Downloads/Half.dmg; see "half a download"
+          fresh() { rm -rf $app; ditto /tmp/m/Nexus.app $app; }
+          fresh; open $app & see "release, no mark"
+          fresh; mark 0081 $app; open $app & see "release, marked 0081"
+          fresh; mark 0083 $app; open $app & see "release, marked 0083"
+          fresh; codesign --force --deep -s - $app; mark 0081 $app; open $app & see "signed again, plain ad hoc"
+          fresh; codesign --remove-signature $app; mark 0081 $app; open $app & see "no signature on the app"
+          mkdir -p /Applications/Tiny.app/Contents/MacOS; echo 'import AppKit; NSApplication.shared.run()' > /tmp/t.swift; swiftc /tmp/t.swift -o /Applications/Tiny.app/Contents/MacOS/Tiny
+          printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Tiny</string><key>CFBundleIdentifier</key><string>x.tiny</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > /Applications/Tiny.app/Contents/Info.plist
+          codesign --force -s - /Applications/Tiny.app; mark 0081 /Applications/Tiny.app; open /Applications/Tiny.app & see "tiny ad hoc app"
+          hdiutil detach /tmp/m -quiet
+          mark 0081 $dmg; open $dmg; see "marked image"
+          open /Volumes/Nexus/Nexus.app & see "app opened inside the marked image"
+          rm -rf $app; ditto /Volumes/Nexus/Nexus.app $app; xattr -l $app; open $app & see "app dragged from the marked image"
+          hdiutil detach /Volumes/Nexus -quiet
+          sed -n '/^curl .*Nexus\.dmg/,/^```/p' README.md | sed '/^```/d' > /tmp/i.sh; bash -e /tmp/i.sh; echo "install lines exit $?"; xattr -l $app; open $app & see "installed with the README lines"
         shell: bash {0}
