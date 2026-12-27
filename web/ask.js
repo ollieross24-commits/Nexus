@@ -134,7 +134,7 @@ function answerView() {
   }, true);
   return h("div.answer", {},
     article,
-    result.partial && h("p.muted", {}, "Your vault is too big to read at once, so this answer used the closest notes."),
+    result.partial && h("p.muted", {}, "There was too much to read at once, so this answer used the closest parts."),
     result.sources.length > 0 && h("section.links", {}, h("h3", {}, "Sources", h("span.count", {}, String(result.sources.length))),
       h("ul", {}, result.sources.map((p) => h("li", {}, h("button.link", { type: "button", onclick: () => openNote(p) }, store.byPath.get(p)?.title || p))))),
     h("div.row", {},

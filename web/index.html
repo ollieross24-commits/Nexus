@@ -29,6 +29,7 @@
     <div class="seg" id="modes" role="tablist" aria-label="Sidebar">
       <button role="tab" id="tab-notes" data-mode="notes" aria-controls="notes-mode">Notes</button>
       <button role="tab" id="tab-stomach" data-mode="stomach" aria-controls="stomach-mode">Stomach <span id="raw-count" class="count"></span></button>
+      <button role="tab" id="tab-activity" data-mode="activity" aria-controls="activity-mode">Activity</button>
     </div>
 
     <section id="notes-mode" role="tabpanel" aria-labelledby="tab-notes">
@@ -56,7 +57,14 @@
       <div id="raw-list"></div>
     </section>
 
+    <section id="activity-mode" role="tabpanel" aria-labelledby="tab-activity" hidden></section>
+
     <div id="jobs" role="status" hidden><span id="jobs-text"></span><button id="jobs-cancel" class="btn small">Cancel</button></div>
+
+    <footer id="side-foot">
+      <button type="button" id="access-btn" class="link"></button>
+      <button type="button" id="rec-btn" class="link" hidden><span class="dot"></span>Recording</button>
+    </footer>
   </aside>
 
   <main id="stage" aria-label="Body">

@@ -137,7 +137,9 @@ export function initSidebar() {
   for (const tab of $("#modes").children) tab.addEventListener("click", () => setMode(tab.dataset.mode));
   $("#modes").addEventListener("keydown", (e) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    const next = [...$("#modes").children].find((t) => t.tabIndex < 0);
+    const tabs = [...$("#modes").children];
+    const at = tabs.findIndex((t) => t.tabIndex === 0);
+    const next = tabs[(at + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
     setMode(next.dataset.mode);
     next.focus();
   });

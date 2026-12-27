@@ -57,7 +57,7 @@ function csp(html) {
   return `default-src 'none'; script-src 'self' ${hashes.join(" ")}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 }
 
-export function createApp({ vault, ai, port }) {
+export function createApp({ vault, ai, access = ai.access, tracker, port }) {
   const vendor = vendorFiles();
   const clients = new Set();
   let index = null;
@@ -145,8 +145,29 @@ export function createApp({ vault, ai, port }) {
     return { jobs: ai.enqueue(kind, body.paths) };
   };
 
+  const recorder = () => {
+    if (!tracker) throw fail(422, "Recording is not available on this computer.");
+    return tracker;
+  };
+
   const routes = {
-    "GET /api/state": () => ({ vault: vault.name, ...vault.state(), jobs: ai.jobs(), ai: ai.info }),
+    "GET /api/state": () => ({ vault: vault.name, ...vault.state(), jobs: ai.jobs(), ai: ai.info, access: access.get(), tracker: tracker?.state() ?? null }),
+    "PUT /api/access": ({ body }) => {
+      access.set(body);
+      send("state", {});
+      return access.get();
+    },
+    "PUT /api/tracker": async ({ body }) => {
+      await recorder().set(body);
+      return tracker.state();
+    },
+    "POST /api/tracker/permission": async () => (await recorder().openSettings(), {}),
+    "DELETE /api/tracker/log": async () => {
+      await recorder().clear();
+      vault.scan();
+      send("state", {});
+      return {};
+    },
     "GET /api/note": ({ query }) => vault.get(query.get("path")),
     "PUT /api/note": ({ body }) => vault.get(vault.save(body.path, body.text, body.version)),
     "POST /api/note": ({ body }) => {

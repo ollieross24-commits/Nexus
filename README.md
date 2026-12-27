@@ -49,9 +49,27 @@ Everything except digesting, sorting, rewriting and asking works without AI. For
 - **Claude Code:** install it and sign in. Nexus finds the `claude` command by itself.
 - **An Anthropic API key:** set `ANTHROPIC_API_KEY` before you start Nexus. Usage is billed to that key.
 
-- **Ask your notes:** press `?` and ask a question. The answer comes only from your notes and links to them. It sends a short list of all your notes, then the ones that may hold the answer.
+- **Ask your notes:** press `?` and ask a question. The answer comes only from your notes and links to them. It sends a short list of the notes in the sections you allow, then the ones that may hold the answer.
 
 Claude Haiku names, sorts, tags and picks notes. Claude Sonnet writes. Change them with `NEXUS_SORT_MODEL` and `NEXUS_WRITE_MODEL`, or turn AI off with `NEXUS_AI=off`.
+
+### Choose what AI can read
+
+Press the "AI reads" line at the bottom of the sidebar and tick the sections AI may read. A section is a top-level folder, the notes in no folder, or the stomach. Nexus never sends anything from the other sections, not even a title. A note you do allow can still mention one you don't.
+
+This limits Nexus only. Your notes are ordinary files, so other programs on your computer can still open them.
+
+## Log what you do (Mac only)
+
+The Activity tab can keep a log of what you do on your computer. It is off until you turn it on, and only for a computer that is yours to record.
+
+- **Recorded:** the app in front, window titles, page addresses and searches. Turn on **Text on screen** to also keep the text in the front window. What follows `?` or `#` in an address is left out of both.
+- **Not recorded:** keystrokes, the clipboard, private windows and password managers. Add any app or site to **Never record**. Browsers that can't tell Nexus which windows are private get only their name logged. Safari is one of them, so its pages have their own switch.
+- **Where it goes:** one note a day in `Activity log/`, on your computer. If your notes folder syncs to iCloud or Dropbox, the log syncs too.
+- **AI** can't read the log until you allow that section.
+- While it records, "Nexus is recording" shows in the menu bar, with **Stop recording** under it.
+
+macOS asks for Screen Recording, and once for each browser. Card numbers and common kinds of keys are removed from the log, but other private text on your screen can end up in it.
 
 ## Your files
 

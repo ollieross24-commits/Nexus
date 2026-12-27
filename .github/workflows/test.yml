@@ -3,6 +3,8 @@ on:
   push: { branches: [main] }
   pull_request:
 permissions: { contents: read }
+# a newer push replaces the run of an older one, as Mac machines are scarce
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
 jobs:
   test:
     strategy:
@@ -33,3 +35,24 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: npm run test:ui
         env: { BROWSER: "${{ matrix.browser }}" }
+  mac-tracker:
+    runs-on: macos-15-intel # its own pool: the arm64 one had no machine free, twice
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # the first launch of the machine's own Chrome otherwise sits in "Verifying" for over 9 minutes
+      - run: sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"
+      # nobody can press Allow here, so give Chrome the Automation grants this throwaway machine has for System Events
+      - run: |
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "
+            CREATE TEMP TABLE g AS SELECT * FROM access WHERE service = 'kTCCServiceAppleEvents' AND auth_value = 2 AND indirect_object_identifier = 'com.apple.systemevents';
+            UPDATE g SET indirect_object_identifier = 'com.google.Chrome', indirect_object_code_identity = NULL;
+            INSERT OR REPLACE INTO access SELECT * FROM g;
+            SELECT client, indirect_object_identifier FROM access WHERE service = 'kTCCServiceAppleEvents';"
+      - run: node test/mac/check.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: nexus-mac, path: "${{ runner.temp }}/nexus-mac.png" }
