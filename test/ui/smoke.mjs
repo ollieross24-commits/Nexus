@@ -204,7 +204,7 @@ await flow("paste a link and text into the stomach", async () => {
   await page.click("#tab-stomach");
   await page.fill("#add-text", `${base}/`); // our own page, so digesting needs no internet
   await page.press("#add-text", "Enter");
-  await until("the link file", () => fs.readdirSync(path.join(dir, "raw/links"), { recursive: false }).length === 1);
+  await until("the link file", () => has("raw/links") && fs.readdirSync(path.join(dir, "raw/links"), { recursive: false }).length === 1);
   await page.evaluate(() => {
     document.activeElement.blur();
     // A plain event: not every engine lets a script fill in ClipboardEvent.clipboardData.
