@@ -5,7 +5,7 @@ import path from "node:path";
 import { EventEmitter } from "node:events";
 import { marked } from "marked";
 import { createVault } from "../server/vault.js";
-import { createTracker, redact, findSearch } from "../server/tracker.js";
+import { createTracker, redact, findSearch, cutAddresses } from "../server/tracker.js";
 import { findLinks } from "../server/markdown.js";
 import { tempDir, read } from "./helpers.js";
 
@@ -178,7 +178,7 @@ test("screen text is kept only when the same window is still there", async (t) =
   await shoot(chrome("https://a.com"), "other app");
   h.reads.at(-1).done("");
   await tick();
-  await shoot(editor, "kept line\nkept line\nab\n````\nkey sk-abcdefghijklmnopqrstuvwx");
+  await shoot(editor, "kept line\nkept line\na.com/p?token=t0ken\nab\n````\nkey sk-abcdefghijklmnopqrstuvwx");
   h.reads.at(-1).done("kept line\nsecond line");
   await tick();
   h.reads.at(-1).done("");
@@ -186,12 +186,25 @@ test("screen text is kept only when the same window is still there", async (t) =
   await shoot(editor, "turned off", () => h.tracker.set({ screenText: false }));
   h.tracker.close();
   const text = h.log(SCREEN);
-  assert.doesNotMatch(text, /changed window|turned private|other app|turned off|sk-abc|^ab$/m);
+  assert.doesNotMatch(text, /changed window|turned private|other app|turned off|sk-abc|t0ken|^ab$/m);
   assert.equal(text.match(/^kept line$/gm).length, 1);
   assert.match(text, /^second line$/m);
   assert.match(text, /title: Screen text 2026-03-05/);
-  assert.match(text, /### 14:\d\d TextEdit, Notes\n\n`{5}text\nkept line\n````\nkey \[removed\]\n`{5}\n/);
+  assert.match(text, /### 14:\d\d TextEdit, Notes\n\n`{5}text\nkept line\na\.com\/p\n````\nkey \[removed\]\n`{5}\n/);
   assert.deepEqual(findLinks(text), []);
+});
+
+test("addresses in screen text lose what follows the path", () => {
+  for (const [line, kept] of [
+    ["* C © 127.0.0.1:49186/public?token=abc123", "* C © 127.0.0.1:49186/public"],
+    ["https://a.com/#access_token=abc more", "https://a.com/"],
+    ["localhost:3000?token=abc", "localhost:3000"],
+    ["a.com?token=abc", "a.com"],
+    ["a.com/x ? token = abc 123", "a.com/x"],
+    ["Is it at foo.com? Yes, and/or no? Maybe", "Is it at foo.com? Yes, and/or no? Maybe"],
+    ["const x = user.name?.first; // C# code", "const x = user.name?.first; // C# code"],
+    ["# Heading, issue #12", "# Heading, issue #12"],
+  ]) assert.equal(cutAddresses(line), kept);
 });
 
 test("screen text waits 30 s, one at a time, and needs permission and the setting", async (t) => {

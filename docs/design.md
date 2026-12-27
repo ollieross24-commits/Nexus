@@ -37,7 +37,7 @@ An optional log of what the user does on this computer, for themselves. macOS on
 
 - **Off until turned on**, in a dialog that says what is recorded and where it goes. The setting lives in `~/.nexus/tracker.json`, keyed by vault folder, so a synced vault never starts recording on another computer.
 - **Visible.** While it records there is an item in the Mac menu bar with Stop recording, and a marker in the Nexus sidebar.
-- **What:** the front app, its window title, the page address without query or fragment, and searches. With `screenText` on, also the text in the front window, read on this computer with Apple's Vision. The picture is deleted at once.
+- **What:** the front app, its window title, the page address without query or fragment, and searches. With `screenText` on, also the text in the front window, read on this computer with Apple's Vision; addresses in it are cut the same way. The picture is deleted at once.
 - **Never:** keystrokes, the clipboard, sound, private browser windows, password managers, or anything on the user's ignore list. When a browser cannot say whether a window is private, only its name is logged. Safari never says, so its pages, private ones included, are recorded only with `safariPages` on. A window is checked before the picture is taken and again before its text is kept.
 - **Where:** `Activity log/2026-12-27.md` and `Activity log/Screen text/2026-12-27.md`, ordinary notes with `importance: 0`. The folder gets a `.gitignore` holding `*`.
 - Nothing is sent anywhere. AI can read the log only after the user allows that section.

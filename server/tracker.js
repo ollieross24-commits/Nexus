@@ -63,6 +63,10 @@ const md = (text) => text
   .replace(/[\\`[\]<>*]|&(?=#?\w+;)|@|:(?=\/\/)|(?<=mailto|xmpp):|(?<=\])\(/gi, "\\$&")
   .replace(/www(?=\.)/gi, "$&\\");
 
+/** Addresses in text read from the screen lose their query and fragment, and the rest of the line, as the reading can put spaces in them. */
+export const cutAddresses = (line) =>
+  line.replace(/((?<![^\s?#])[^\s?#]*(?:\/|:\d)[^\s?#]*|(?<![\w.-])[\w-]+(?:\.[\w-]+)+(?=\s*\?\s*[\w.%-]+\s*=))\s*[?#](?=\S|\s*[\w.%-]+\s*=).*/u, "$1");
+
 const parseUrl = (text) => {
   try {
     return new URL(text);
@@ -354,7 +358,7 @@ export function createTracker({
     const lines = [];
     // redact the whole text, as a key block covers many lines
     for (const line of redact(text.replace(/\p{Cf}/gu, "")).split(/\r\n|[\r\n\u2028\u2029]/)) {
-      const tidy = strip(line).trim().slice(0, 500);
+      const tidy = cutAddresses(strip(line).trim().slice(0, 500)).trim();
       if (tidy.length < 3 || seen.lines.has(tidy)) continue;
       seen.lines.add(tidy);
       if (seen.lines.size > 20_000) seen.lines.delete(seen.lines.values().next().value);

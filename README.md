@@ -63,7 +63,7 @@ This limits Nexus only. Your notes are ordinary files, so other programs on your
 
 The Activity tab can keep a log of what you do on your computer. It is off until you turn it on, and only for a computer that is yours to record.
 
-- **Recorded:** the app in front, window titles, page addresses and searches. Turn on **Text on screen** to also keep the text in the front window.
+- **Recorded:** the app in front, window titles, page addresses and searches. Turn on **Text on screen** to also keep the text in the front window. What follows `?` or `#` in an address is left out of both.
 - **Not recorded:** keystrokes, the clipboard, private windows and password managers. Add any app or site to **Never record**. Browsers that can't tell Nexus which windows are private get only their name logged. Safari is one of them, so its pages have their own switch.
 - **Where it goes:** one note a day in `Activity log/`, on your computer. If your notes folder syncs to iCloud or Dropbox, the log syncs too.
 - **AI** can't read the log until you allow that section.
