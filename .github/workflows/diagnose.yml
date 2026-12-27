@@ -4,7 +4,7 @@ permissions: { contents: read }
 concurrency: { group: diagnose, cancel-in-progress: true }
 jobs:
   gatekeeper:
-    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
