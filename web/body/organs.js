@@ -146,7 +146,7 @@ export function sampleSurface({ position: P, normal: N, index }, count, random) 
 
 // Displaced sphere. Normals point outward.
 function sculpt(shape, side) {
-  const geo = new THREE.SphereGeometry(1, 140, 100).rotateX(Math.PI / 2);
+  const geo = new THREE.SphereGeometry(1, 110, 78).rotateX(Math.PI / 2);
   const pos = geo.attributes.position, d = new THREE.Vector3(), p = new THREE.Vector3();
   const grooves = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
