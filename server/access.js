@@ -19,11 +19,11 @@ const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
 function parse(data) {
   if (!isObject(data) || !Object.hasOwn(data, "sections") || !Object.hasOwn(data, "others")) return null;
-  const { sections, others } = data;
-  if (!isObject(sections) || typeof others !== "boolean") return null;
+  const { sections, others, assistants = false } = data;
+  if (!isObject(sections) || typeof others !== "boolean" || typeof assistants !== "boolean") return null;
   const entries = Object.entries(sections);
   if (entries.length > MAX_SECTIONS || entries.some(([, v]) => typeof v !== "boolean")) return null;
-  return { entries, others, error: null };
+  return { entries, others, assistants, error: null };
 }
 
 export function createAccess({ root }) {
@@ -38,12 +38,12 @@ export function createAccess({ root }) {
       stat = fs.statSync(file, { throwIfNoEntry: false });
       const stamp = stat ? `${stat.mtimeMs}:${stat.size}:${stat.ino}` : "none";
       if (stamp === seen) return current;
-      next = stat ? parse(JSON.parse(fs.readFileSync(file, "utf8"))) : { entries: [], others: true, error: null };
+      next = stat ? parse(JSON.parse(fs.readFileSync(file, "utf8"))) : { entries: [], others: true, assistants: false, error: null };
       seen = stamp;
     } catch {
       seen = undefined;
     }
-    next ??= { entries: [], others: false, error: "The AI access settings cannot be read, so AI reads nothing. Save them again." };
+    next ??= { entries: [], others: false, assistants: false, error: "The AI access settings cannot be read, so AI reads nothing. Save them again." };
     const map = new Map();
     // Two spellings of one folder: the refusal wins.
     for (const [name, on] of next.entries) map.set(norm(name), on && (map.get(norm(name)) ?? true));
@@ -53,17 +53,18 @@ export function createAccess({ root }) {
   }
 
   function get() {
-    const { entries, others, error } = load();
-    return { sections: Object.fromEntries(entries), others, error };
+    const { entries, others, assistants, error } = load();
+    return { sections: Object.fromEntries(entries), others, assistants, error };
   }
 
   function set(body) {
     const next = parse(body);
     if (!next) throw fail(400, "AI access is a list of sections that are on or off.");
+    const assistants = body.assistants === undefined ? load().assistants : next.assistants;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
     try {
-      fs.writeFileSync(tmp, JSON.stringify({ sections: Object.fromEntries(next.entries), others: next.others }), { flag: "wx" });
+      fs.writeFileSync(tmp, JSON.stringify({ sections: Object.fromEntries(next.entries), others: next.others, assistants }), { flag: "wx" });
       fs.renameSync(tmp, file);
     } finally {
       fs.rmSync(tmp, { force: true });
@@ -96,6 +97,7 @@ export function createAccess({ root }) {
     get,
     set,
     allows,
+    assistants: () => load().assistants,
     allowsPath: (rel) => places(rel).every((p) => allows(sectionOf(p))),
     inLog: (rel) => places(rel).some((p) => norm(sectionOf(p)) === LOG),
   };

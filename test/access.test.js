@@ -74,7 +74,7 @@ test("by default the Activity log is blocked, and allowing it lets ask read it",
   const seen = [];
   const { request } = await serve(t, { "open.md": "kestrel", "Activity log/2026-12-27.md": LOG }, fake({ seen }));
   const state = (await request("GET", "/api/state")).data;
-  assert.deepEqual(state.access, { sections: { "Activity log": false }, others: true, error: null });
+  assert.deepEqual(state.access, { sections: { "Activity log": false }, others: true, assistants: false, error: null });
   assert.equal(state.tracker, null);
   await ask(request);
   noLeak(seen);
@@ -241,6 +241,24 @@ test("names compare in lower case and NFC, and another writer is noticed", (t) =
   assert.equal(b.allows("cafe\u0301"), false);
   assert.equal(b.allowsPath("Cafe\u0301/x.md"), false);
   assert.equal(b.allowsPath("raw/text/x.txt"), true);
+});
+
+test("assistants: off unless saved as true, and kept when a save leaves it out", async (t) => {
+  const { dir, request } = await serve(t, { "a.md": "a" });
+  const access = createAccess({ root: dir });
+  const put = (body) => request("PUT", "/api/access", { body: { sections: {}, others: true, ...body } });
+  assert.equal(access.assistants(), false);
+  assert.equal((await put({ assistants: true })).data.assistants, true);
+  assert.equal(access.assistants(), true);
+  assert.equal((await put({})).data.assistants, true);
+  for (const bad of ["yes", null, 1]) assert.equal((await put({ assistants: bad })).status, 400);
+  assert.equal((await put({ assistants: false })).data.assistants, false);
+  assert.equal(access.assistants(), false);
+  const file = path.join(dir, ".nexus/access.json");
+  fs.writeFileSync(file, '{"sections":{},"others":true}');
+  assert.deepEqual([access.assistants(), access.get().error], [false, null]);
+  fs.writeFileSync(file, '{"sections":{},"others":true,"assistants":"yes"}');
+  assert.deepEqual([access.assistants(), access.allows("a")], [false, false]);
 });
 
 test("tracker routes", async (t) => {

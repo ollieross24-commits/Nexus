@@ -18,12 +18,12 @@ export function tempDir(t, files = {}) {
 
 export const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), "utf8");
 
-export async function serve(t, files, provider = null, { tracker } = {}) {
+export async function serve(t, files, provider = null, { tracker, chats } = {}) {
   const dir = tempDir(t, files);
   const vault = createVault(dir);
   let server;
   const ai = createAI({ vault, provider, emit: (e, d) => server.broadcast(e, d) });
-  server = createApp({ vault, ai, tracker, port: 0 });
+  server = createApp({ vault, ai, tracker, chats: chats?.({ vault, dir }), port: 0 });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => {
     ai.cancel();
