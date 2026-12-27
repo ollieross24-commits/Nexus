@@ -286,10 +286,10 @@ dialog.palette { margin-top: 12vh; width: min(600px, 100vw - 32px); padding: 12p
   .side-head { flex-wrap: nowrap; align-items: center; padding: 8px 8px 0 16px; }
   #vault { flex: 1 1 0; margin: 0; }
   .side-head .icon-btn:first-of-type { margin: 0; }
-  [data-mode="stomach"] #total { display: none; }
+  :is([data-mode="stomach"], [data-mode="activity"]) #total { display: none; }
   .field { margin-inline: 16px; }
   #views, #tags-box, #jobs { margin-inline: 16px; }
-  #add-raw, #total { padding-inline: 16px; }
+  #add-raw, #total, #side-foot, .activity { padding-inline: 16px; }
   #total { padding-block: 4px 8px; }
   #total b { font-size: 28px; line-height: 32px; }
   #list { margin: 0 4px; }

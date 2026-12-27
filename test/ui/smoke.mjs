@@ -84,7 +84,7 @@ async function flow(label, run) {
     console.log(`PASS ${label} (${Date.now() - start} ms)`);
   } catch (e) {
     failed++;
-    console.log(`FAIL ${label}: ${e.message.split("\n")[0]}`);
+    console.log(`FAIL ${label}: ${e.message}`);
     await page.reload().catch(() => {}); // drop any dialog or half-done state
   }
 }
@@ -336,12 +336,14 @@ await flow("bring in a ChatGPT export", async () => {
   await page.locator("#note .source", { hasText: /^Written .*2023/ }).waitFor();
   await page.locator("#note .md", { hasText: "Until it has grown by half." }).waitFor();
   // Closed while the server is still reading: the result comes as a toast.
-  await page.route("**/api/chats/import*", async (route) => { await new Promise((done) => setTimeout(done, 500)); await route.continue(); });
+  // Slowed on the server, because WebKit loses an uploaded file when Playwright intercepts the request.
+  const { importFile } = chats;
+  chats.importFile = async (file) => { await new Promise((done) => setTimeout(done, 500)); return importFile(file); };
   await page.click('#add-raw button:has-text("Bring in chats")');
   await page.setInputFiles('dialog input[type="file"]', file);
   await page.click('dialog button:has-text("Close")');
   await page.locator(".toast", { hasText: "No new chats from ChatGPT. 1 was already here." }).waitFor();
-  await page.unroute("**/api/chats/import*");
+  chats.importFile = importFile;
 });
 
 await flow("open older versions and bring one back", async () => {
