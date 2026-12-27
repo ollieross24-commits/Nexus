@@ -1,6 +1,7 @@
 // Which sections AI may read: the dialog, the sidebar line, and the same rule the server enforces.
 import { store, api, refresh, topFolder, plural } from "./core.js";
 import { h, dialog, fail } from "./ui.js";
+import { assistantsRow, connectAssistant } from "./assistants.js";
 
 const LOG = "Activity log";
 const norm = (s) => String(s).normalize("NFC").toLowerCase();
@@ -27,6 +28,8 @@ export function sectionList() {
     if (at) at.count++;
     else found.set(norm(name), { name, label: name, count: 1 });
   }
+  // Listed before the first import, so it can be closed in advance.
+  if (!found.has("chats")) found.set("chats", { name: "Chats", label: "Chats", count: 0 });
   const none = found.get("") || { count: 0 };
   const log = found.get(norm(LOG));
   found.delete("");
@@ -55,7 +58,8 @@ export async function openAccess() {
   };
   const rows = list.map((s) => ({ ...s, ...check(s.label, allows(s.name), s.count) }));
   const others = check("New and renamed folders", !access?.error && access?.others !== false);
-  const all = (on) => [...rows, others].forEach((r) => (r.input.checked = on));
+  const other = assistantsRow(!!access?.assistants);
+  const all = (on) => { other.connect.hidden = true; [...rows, others].forEach((r) => (r.input.checked = on)); };
   const res = await dialog({
     title: "Choose what AI can read",
     body: [
@@ -66,9 +70,13 @@ export async function openAccess() {
         h("button.btn.small", { type: "button", onclick: () => all(true) }, "All"),
         h("button.btn.small", { type: "button", onclick: () => all(false) }, "None")),
       h("p.muted", {}, "This limits Nexus only. Other programs on this computer can still open the files."),
+      other.el,
     ],
     actions: [{ label: "Cancel", value: "" }, { label: "Save", value: "ok", primary: true }],
+    // Connecting closes without saving, so it is not offered beside unsaved changes.
+    onopen: (dlg) => dlg.addEventListener("change", () => (other.connect.hidden = true)),
   });
+  if (res === "connect") return connectAssistant();
   if (res !== "ok") return;
   // Folders not listed now keep what was chosen for them before.
   const listed = new Set(rows.map((r) => norm(r.name)));
@@ -77,8 +85,9 @@ export async function openAccess() {
     ...rows.map((r) => [r.name, r.input.checked]),
   ]);
   try {
-    await api("PUT", "/api/access", { sections, others: others.input.checked });
+    await api("PUT", "/api/access", { sections, others: others.input.checked, assistants: other.input.checked });
     await refresh();
+    if (other.input.checked && !access?.assistants) connectAssistant();
   } catch (e) { fail(e); }
 }
 

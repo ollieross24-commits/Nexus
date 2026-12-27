@@ -3,6 +3,7 @@ import { store, on, emit, api, pref, refresh, enc, rawUrl } from "./core.js";
 import { $, h, iconBtn, menu, ask, dialog, toast, fail } from "./ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { runJobs } from "./stomach.js";
+import { openVersions } from "./versions.js";
 import { folders } from "./sidebar.js";
 import { allowsPath, inLog, explain } from "./access.js";
 import { rankOf, regionOf } from "/shared/anatomy.js";
@@ -139,6 +140,11 @@ async function ai(rewrite) {
   if (!allowsPath(path)) return explain("AI cannot read this note", "Its section is turned off under AI access, so it is never sent.");
   if (await flush()) runJobs("/api/organize", { paths: [path], rewrite });
 }
+async function older() {
+  const { path } = s.note;
+  if (!(await flush())) return toast("Resolve the unsaved text first");
+  openVersions(path);
+}
 async function remove() {
   const x = s;
   if (!(await flush(x))) return toast("Resolve the unsaved text first");
@@ -213,6 +219,7 @@ function render() {
   const more = iconBtn("more", "Note actions", () => menu(more, [
     { label: "Rename", run: rename },
     { label: "Move to folder", run: move },
+    { label: "Older versions", run: older },
     { label: "Sort with AI", run: () => ai(false) },
     { label: "Rewrite with AI", hint: "The old version is kept in .nexus/history", run: () => ai(true) },
     { label: "Delete", run: remove },
@@ -240,7 +247,8 @@ function render() {
       h("button.btn.small", { onclick: () => load(s).catch(fail) }, "Load the file from disk"),
       h("button.btn.small.primary", { onclick: () => keepMine(s) }, "Keep mine")));
 
-  const title = h("div.title", {}, h("h2", {}, n.title), h("p.path", {}, n.path));
+  const title = h("div.title", {}, h("h2", {}, n.title), h("p.path", {}, n.path),
+    n.created && h("p.source", {}, "Written " + new Date(n.created).toLocaleDateString(undefined, { dateStyle: "long" })));
   let content;
   s.area = null;
   if (s.editing) {

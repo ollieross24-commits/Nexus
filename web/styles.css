@@ -248,3 +248,17 @@ dialog.palette { margin-top: 12vh; width: min(560px, 100vw - 32px); padding: 8px
   kbd { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* chats, versions, assistants */
+dialog.versions { width: min(820px, 100vw - 32px); }
+.versions form, .connect form { grid-template-columns: minmax(0, 1fr); }
+.versions-grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; }
+.versions-grid > * { height: min(420px, 50vh); }
+.version-text { overflow: auto; padding: 0 12px; border-left: 1px solid var(--line); }
+.connect pre { white-space: pre-wrap; }
+.connect .row.between { flex-wrap: nowrap; }
+@media (max-width: 599px) {
+  .versions-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  #version-list { height: min(152px, 22vh); }
+  .version-text { height: 32vh; padding: 8px 0 0; border: 0; border-top: 1px solid var(--line); }
+}

@@ -8,6 +8,7 @@ import * as playwright from "playwright";
 import { createVault } from "../../server/vault.js";
 import { createApp } from "../../server/app.js";
 import { createAI } from "../../server/ai.js";
+import { createChats } from "../../server/chats.js";
 
 const name = process.env.BROWSER || "chromium";
 setTimeout(() => { console.log("FAIL the run took over 90 s"); process.exit(1); }, 90_000).unref();
@@ -40,7 +41,11 @@ const tracker = {
   openSettings: () => {},
   clear: () => void cleared++,
 };
-server = createApp({ vault, ai, tracker, port: 0 });
+// An empty home, so that the real conversations of whoever runs this stay unread.
+const home = path.join(path.dirname(dir), "home");
+fs.mkdirSync(home);
+const chats = createChats({ vault, home, configDir: path.join(home, ".nexus") });
+server = createApp({ vault, ai, tracker, chats, port: 0 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 vault.watch();
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -305,6 +310,68 @@ await flow("choose what AI can read", async () => {
   await page.locator("#access-btn", { hasText: "AI reads all sections" }).waitFor();
 });
 
+await flow("bring in a ChatGPT export", async () => {
+  const at = 1_700_000_000;
+  const said = (id, parent, role, text, children) => [id, { parent, children, message: { author: { role }, create_time: at, content: { content_type: "text", parts: [text] } } }];
+  const talk = {
+    conversation_id: "smoke-1", title: "Sourdough smoke", create_time: at, current_node: "b",
+    mapping: { root: { children: ["a"] }, ...Object.fromEntries([said("a", "root", "user", "How long do I proof it?", ["b"]), said("b", "a", "assistant", "Until it has grown by half.", [])]) },
+  };
+  await page.click("#tab-stomach");
+  await page.click('#add-raw button:has-text("Bring in chats")');
+  await page.getByRole("switch", { name: /^Claude Code 0 conversations found/ }).waitFor();
+  const file = { name: "conversations.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify([talk])) };
+  await page.setInputFiles('dialog input[type="file"]', file);
+  await page.locator("dialog [role=status]", { hasText: "Added 1 chat from ChatGPT." }).waitFor();
+  await page.click('dialog button:has-text("Close")');
+  await until("focus back on the opener", () => page.evaluate(() => document.activeElement.textContent === "Bring in chats"));
+  const note = () => vault.state().notes.find((n) => n.path.startsWith("Chats/ChatGPT/"));
+  await until("the chat note", () => !!note());
+  await open(note().path);
+  await page.locator("#note .source", { hasText: /^Written .*2023/ }).waitFor();
+  await page.locator("#note .md", { hasText: "Until it has grown by half." }).waitFor();
+  // Closed while the server is still reading: the result comes as a toast.
+  await page.route("**/api/chats/import*", async (route) => { await new Promise((done) => setTimeout(done, 500)); await route.continue(); });
+  await page.click('#add-raw button:has-text("Bring in chats")');
+  await page.setInputFiles('dialog input[type="file"]', file);
+  await page.click('dialog button:has-text("Close")');
+  await page.locator(".toast", { hasText: "No new chats from ChatGPT. 1 was already here." }).waitFor();
+  await page.unroute("**/api/chats/import*");
+});
+
+await flow("open older versions and bring one back", async () => {
+  await edit("Who helps me.md");
+  const before = read("Who helps me.md");
+  await page.keyboard.type(" numbat");
+  await until("the edit on disk", () => read("Who helps me.md").includes("numbat"));
+  await menuItem("Older versions");
+  await page.locator("dialog .version-text").waitFor();
+  await page.locator("dialog [role=status]", { hasText: "Showing the version from" }).waitFor();
+  await page.click('dialog button:has-text("Bring this one back")');
+  await until("the old text on disk", () => read("Who helps me.md") === before);
+  await until("the old text in the editor", async () => !(await page.inputValue(".editor")).includes("numbat"));
+  await until("focus back on the note menu", () => page.evaluate(() => document.activeElement.dataset.f === "more"));
+});
+
+await flow("turn assistants on and see the command", async () => {
+  await page.click("#tab-notes");
+  await page.keyboard.press("Control+k");
+  await page.fill(".palette input", "connect an assistant");
+  await page.press(".palette input", "Enter");
+  await page.getByRole("checkbox", { name: "Let other assistants use Nexus" }).check();
+  await page.click('dialog button:has-text("Save")');
+  await page.locator("dialog pre", { hasText: "claude mcp add --scope user nexus" }).waitFor();
+  assert.equal(saved().assistants, true);
+  await page.locator("dialog pre", { hasText: '"mcpServers"' }).waitFor();
+  await page.getByRole("button", { name: /^Copy: Claude Code/ }).click();
+  await page.locator("dialog [role=status]", { hasText: /Copied|Selected/ }).waitFor();
+  await page.click('dialog button:has-text("Close")');
+  await page.click("#access-btn");
+  await page.click('dialog button:has-text("Connect an assistant")');
+  await page.locator("dialog pre").first().waitFor();
+  await page.click('dialog button:has-text("Close")');
+});
+
 await flow("activity tab turns recording on and off", async () => {
   await page.click("#tab-stomach");
   await page.press("#tab-stomach", "ArrowRight");
@@ -363,6 +430,7 @@ await flow("no console errors during the run", async () => {
 
 console.log(failed ? `${failed} flow(s) failed in ${name}` : `all flows passed in ${name}`);
 await browser.close();
+chats.close();
 vault.close();
 server.close();
 server.closeAllConnections();

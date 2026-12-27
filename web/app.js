@@ -8,6 +8,8 @@ import { initAsk, openAsk, askOpen } from "./ask.js";
 import { initCallouts } from "./callouts.js";
 import { openAccess, accessSummary, allowsPath, inLog } from "./access.js";
 import { initActivity } from "./activity.js";
+import { openChats, initChats } from "./chats.js";
+import { connectAssistant } from "./assistants.js";
 
 for (const el of document.querySelectorAll("[data-icon]")) el.prepend(icon(el.dataset.icon));
 const narrow = matchMedia("(max-width: 899px)");
@@ -219,6 +221,8 @@ const commands = [
   { label: "Digest all", run: () => { emit("show-stomach"); digestAll(); } },
   { label: "Sort all notes with AI", run: sortAll },
   { label: "Choose what AI can read", run: openAccess },
+  { label: "Bring in chats", run: openChats },
+  { label: "Connect an assistant", run: () => (store.state.access?.assistants ? connectAssistant() : openAccess()) },
   { label: "Activity", run: openActivity },
   { label: "Toggle theme", run: toggleTheme },
   { label: "View head", run: () => view("head") },
@@ -265,6 +269,7 @@ on("opened", (path) => { if (path) $("#tip").hidden = true; else if (narrow.matc
 
 initSidebar();
 initStomach();
+initChats();
 initNote();
 initAsk();
 initActivity();
