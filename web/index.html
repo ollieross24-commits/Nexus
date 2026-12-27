@@ -5,10 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <title>Nexus</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='4' fill='%23e5533d'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/vendor/fonts/instrument-sans/index.css">
-<link rel="stylesheet" href="/vendor/fonts/newsreader/wght.css">
-<link rel="stylesheet" href="/vendor/fonts/newsreader/wght-italic.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%2308090a'/%3E%3Cpath d='M4.5 12V4l7 8V4' fill='none' stroke='%23eceef0' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/vendor/fonts/mona-sans/wdth.css">
+<link rel="stylesheet" href="/vendor/fonts/mona-sans/wdth-italic.css">
 <link rel="stylesheet" href="/styles.css">
 <script type="importmap">
 {"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/","marked":"/vendor/marked.esm.js","dompurify":"/vendor/purify.es.mjs"}}
@@ -40,7 +39,6 @@
       <div id="filter" hidden><span id="filter-label"></span><button id="filter-clear" class="icon-btn" data-icon="x" aria-label="Clear filter"></button></div>
       <div id="list"></div>
       <details id="tags-box"><summary>Tags</summary><div id="tags" class="chips"></div></details>
-      <details id="colors-box"><summary>Folder colours</summary><div id="legend" class="chips"></div></details>
     </section>
 
     <section id="stomach-mode" role="tabpanel" aria-labelledby="tab-stomach" hidden>
@@ -60,7 +58,7 @@
     <section id="activity-mode" role="tabpanel" aria-labelledby="tab-activity" hidden></section>
 
     <div id="jobs" role="status" hidden><span id="jobs-text"></span><button id="jobs-cancel" class="btn small">Cancel</button></div>
-
+    <p id="total" hidden></p>
     <footer id="side-foot">
       <button type="button" id="access-btn" class="link"></button>
       <button type="button" id="rec-btn" class="link" hidden><span class="dot"></span>Recording</button>
@@ -76,11 +74,11 @@
       <p>Nothing here yet</p>
       <div class="row"><button class="btn primary" id="empty-new">New note</button><button class="btn" id="empty-raw">Add raw files</button></div>
     </div>
-    <div id="views-bar" class="toolbar" role="toolbar" aria-label="Body view">
-      <button class="btn small" data-cam="body">Whole body</button>
-      <button class="btn small" data-cam="head">Head</button>
-      <button class="btn small" data-cam="stomach">Stomach</button>
-      <button class="icon-btn" id="turn" data-icon="turn" aria-label="Turning" aria-pressed="true" title="Toggle turning"></button>
+    <div id="views-bar" role="toolbar" aria-label="Body view">
+      <button data-cam="body" aria-pressed="true">Whole body</button>
+      <button data-cam="head" aria-pressed="false">Head</button>
+      <button data-cam="stomach" aria-pressed="false">Stomach</button>
+      <button id="turn" title="Toggle turning">Turning on</button>
     </div>
     <div id="tip" hidden></div>
   </main>
@@ -88,9 +86,9 @@
   <aside id="note" aria-label="Note" hidden></aside>
 
   <nav id="bar" aria-label="Sections">
-    <button data-go="files"><span data-icon="file"></span>Files</button>
-    <button data-go="body"><span data-icon="body"></span>Body</button>
-    <button data-go="stomach"><span data-icon="inbox"></span>Stomach</button>
+    <button data-go="files">Files</button>
+    <button data-go="body">Body</button>
+    <button data-go="stomach">Stomach</button>
   </nav>
 </div>
 <div id="drop" hidden><div><span data-icon="upload"></span><p>Drop to add to the stomach</p></div></div>

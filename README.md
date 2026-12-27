@@ -2,14 +2,14 @@
 
 Your markdown files as a human body. It is open source and runs on your own computer.
 
-![A line drawing of a body, with one coloured dot for every note](docs/images/body.jpg)
+![A dark glass body holding one platinum bead for every note](docs/images/body.jpg)
 
 - **Every dot is one file.** There are no decorative dots.
 - **The brain** fills first, with your most important notes, and then **the brainstem**.
 - **The body** holds everything else, filled from the top of the head down to the feet. As you add more, it fills again from the head, finer each time.
 - **The stomach** holds raw links, PDFs, images and files until Claude reads them and turns them into tagged, sorted notes.
 
-![The brain up close, in the light theme](docs/images/brain.jpg)
+![The head up close, with the brain and brainstem](docs/images/brain.jpg)
 
 ## Run it
 
@@ -71,11 +71,26 @@ The Activity tab can keep a log of what you do on your computer. It is off until
 
 macOS asks for Screen Recording, and once for each browser. Card numbers and common kinds of keys are removed from the log, but other private text on your screen can end up in it.
 
+## Bring in your AI chats
+
+Open the stomach and press **Bring in chats**. Every conversation becomes one dated note in the `Chats` folder, with your words and the assistant's under separate headings.
+
+- **ChatGPT and Claude:** ask for a data export in their settings, then choose the `.zip` they send you. Importing a newer export adds only what is new.
+- **Claude Code and Codex:** turn on the switch, and sessions on this computer are added as you talk. Both switches start off.
+
+Known kinds of keys and card numbers are removed first. Other secrets you typed into a chat are not recognised, so check before you share these notes.
+
+## Let other assistants use your notes
+
+Claude Code, Codex, Cursor and other assistants that support the Model Context Protocol can search and read your notes, and save new ones in `From assistants`. It is off until you turn it on under **AI reads all sections** at the bottom of the sidebar. **Connect an assistant** then shows the command to run.
+
+They only get the sections you allow, and links to other notes are hidden. A note that mentions a private one in plain words still says so. What an assistant reads goes to the company behind it.
+
 ## Your files
 
 - Notes stay ordinary `.md` files. Nexus keeps importance, tags and source in the frontmatter at the top of a note, and leaves any other keys alone.
 - Raw files go in `raw/` and are never changed. Digesting one writes a new note that links back to it.
-- Before Nexus changes a note, it saves the old version in `.nexus/history/`. Deleted files go to `.nexus/trash/`.
+- Before Nexus changes a note, it saves the old version in `.nexus/history/`. **Older versions** in a note's menu shows them and brings one back. Deleted files go to `.nexus/trash/`.
 - Notes and raw items go to Anthropic only when you press an AI button, and Nexus asks the first time. Most files are sent as text. Images and scanned PDFs are sent whole.
 - When you digest a link, your computer fetches that page.
 - The server only answers to your own computer.

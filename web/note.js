@@ -3,6 +3,7 @@ import { store, on, emit, api, pref, refresh, enc, rawUrl } from "./core.js";
 import { $, h, iconBtn, menu, ask, dialog, toast, fail } from "./ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { runJobs } from "./stomach.js";
+import { openVersions } from "./versions.js";
 import { folders } from "./sidebar.js";
 import { allowsPath, inLog, explain } from "./access.js";
 import { rankOf, regionOf } from "/shared/anatomy.js";
@@ -139,6 +140,11 @@ async function ai(rewrite) {
   if (!allowsPath(path)) return explain("AI cannot read this note", "Its section is turned off under AI access, so it is never sent.");
   if (await flush()) runJobs("/api/organize", { paths: [path], rewrite });
 }
+async function older() {
+  const { path } = s.note;
+  if (!(await flush())) return toast("Resolve the unsaved text first");
+  openVersions(path);
+}
 async function remove() {
   const x = s;
   if (!(await flush(x))) return toast("Resolve the unsaved text first");
@@ -181,19 +187,24 @@ function properties(n) {
     oninput: () => { words.textContent = where(n, +slider.value); num.textContent = slider.value; },
     onchange: () => patch({ importance: +slider.value }),
   });
-  const num = h("span.count", {}, String(n.importance));
-  return h("div.props", {},
-    h("div.chips", {}, n.tags.map((t) => h("span.tag", {}, t, iconBtn("x", `Remove tag ${t}`, () => patch({ tags: n.tags.filter((o) => o !== t) })))), tagInput),
-    h("div.importance", {},
-      h("div.row.between", {}, h("span", {}, "Importance ", num), n.pinned && h("button.link", { "data-f": "auto", onclick: () => patch({ importance: null }) }, "Automatic")),
+  const num = h("span.figure", {}, String(n.importance));
+  const prop = (name, ...value) => [h("dt", {}, name), h("dd", {}, ...value)];
+  return h("dl.props", {},
+    prop("Folder", n.folder || "No folder"),
+    prop("Tags", h("div.chips", {}, n.tags.map((t) => h("span.tag", {}, t, iconBtn("x", `Remove tag ${t}`, () => patch({ tags: n.tags.filter((o) => o !== t) })))), tagInput)),
+    prop("Importance", h("div.importance", {},
+      h("div.head", {}, num, n.pinned && h("button.link", { "data-f": "auto", onclick: () => patch({ importance: null }) }, "Automatic")),
       slider,
-      words));
+      words)),
+    n.source && prop("Source", h("a", { href: rawUrl(n.source), target: "_blank", rel: "noopener noreferrer" }, n.source)),
+    n.backlinks.length > 0 && prop("Linked from", h("ul", {}, n.backlinks.map((p) => h("li", {}, noteLink(p))))));
 }
+const noteLink = (p) => h("button.link", { onclick: () => emit("open", p) }, store.byPath.get(p)?.title || p);
 
 function linkList(title, paths) {
   if (!paths.length) return null;
   return h("section.links", {}, h("h3", {}, title, h("span.count", {}, String(paths.length))),
-    h("ul", {}, paths.map((p) => h("li", {}, h("button.link", { onclick: () => emit("open", p) }, store.byPath.get(p)?.title || p)))));
+    h("ul", {}, paths.map((p) => h("li", {}, noteLink(p)))));
 }
 
 function render() {
@@ -213,6 +224,7 @@ function render() {
   const more = iconBtn("more", "Note actions", () => menu(more, [
     { label: "Rename", run: rename },
     { label: "Move to folder", run: move },
+    { label: "Older versions", run: older },
     { label: "Sort with AI", run: () => ai(false) },
     { label: "Rewrite with AI", hint: "The old version is kept in .nexus/history", run: () => ai(true) },
     { label: "Delete", run: remove },
@@ -240,7 +252,8 @@ function render() {
       h("button.btn.small", { onclick: () => load(s).catch(fail) }, "Load the file from disk"),
       h("button.btn.small.primary", { onclick: () => keepMine(s) }, "Keep mine")));
 
-  const title = h("div.title", {}, h("h2", {}, n.title), h("p.path", {}, n.path));
+  const title = h("div.title", {}, h("h2", {}, n.title), h("p.path", {}, n.path),
+    n.created && h("p.source", {}, "Written " + new Date(n.created).toLocaleDateString(undefined, { dateStyle: "long" })));
   let content;
   s.area = null;
   if (s.editing) {
@@ -258,10 +271,8 @@ function render() {
   } else {
     content = [
       title,
-      n.source && h("p.source", {}, "From ", h("a", { href: rawUrl(n.source), target: "_blank", rel: "noopener noreferrer" }, n.source)),
       properties(n),
       h("article.md", {}, renderMarkdown(n)),
-      linkList("Backlinks", n.backlinks),
       linkList("Links", n.links),
     ];
   }

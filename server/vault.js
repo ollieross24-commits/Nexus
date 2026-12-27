@@ -35,7 +35,14 @@ export function safeName(name, fallback = "Untitled") {
 
 const hidden = (segment) => segment.startsWith(".") || segment.toLowerCase() === "node_modules";
 
-export function createVault(rootDir) {
+const STAMP = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z(-\d+)?$/;
+const isoDate = (value) => {
+  const date = new Date(typeof value === "string" || value instanceof Date ? value : NaN);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+};
+
+/** keepTmp: a second process on the same vault must leave an upload in progress alone. */
+export function createVault(rootDir, { keepTmp = false } = {}) {
   const root = fs.realpathSync(rootDir);
   const notes = new Map();
   const raws = new Map();
@@ -43,6 +50,8 @@ export function createVault(rootDir) {
   let derived = null;
   let watcher = null;
   let timer = null;
+  let bulking = 0;
+  let dirty = false;
 
   const abs = (rel) => path.join(root, rel);
   const inside = (real) => real === root || real.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
@@ -128,6 +137,8 @@ export function createVault(rootDir) {
       tags: tags.map((t) => String(t).replace(/^#/, "").trim()).filter(Boolean),
       pinned: Number.isFinite(score) ? Math.min(100, Math.max(0, score)) : null,
       source: typeof meta.source === "string" ? meta.source : null,
+      created: isoDate(meta.created),
+      chat: typeof meta.chat === "string" ? meta.chat : null,
       words: countWords(body),
       excerpt: excerptOf(body),
       links: findLinks(text),
@@ -135,8 +146,32 @@ export function createVault(rootDir) {
     };
   }
 
+  /** Reads one note again, for work inside bulk() where nothing is scanned. */
+  function refresh(rel) {
+    const stat = fs.statSync(abs(rel), { throwIfNoEntry: false });
+    const old = notes.get(rel);
+    if (stat?.isFile()) {
+      if (old && old.mtime === stat.mtimeMs && old.size === stat.size) return;
+      notes.set(rel, readNote(rel, abs(rel), stat));
+    } else if (!notes.delete(rel)) return;
+    derived = null;
+    dirty = true;
+  }
+
+  /** Runs a synchronous fn with one scan at the end instead of one per write. */
+  function bulk(fn) {
+    bulking++;
+    try {
+      return fn();
+    } finally {
+      if (!--bulking) scan();
+    }
+  }
+
   function scan() {
-    let changed = false;
+    if (bulking) return false;
+    let changed = dirty;
+    dirty = false;
     const sync = (map, found) => {
       for (const key of map.keys()) if (!found.has(key)) changed = map.delete(key) || true;
     };
@@ -233,6 +268,7 @@ export function createVault(rootDir) {
         words: note.words,
         mtime: note.mtime,
         source: note.source,
+        created: note.created,
         excerpt: note.excerpt,
       });
     }
@@ -261,9 +297,10 @@ export function createVault(rootDir) {
     writeExclusive(abs(`.nexus/history/${rel}`), stamp, ".md", (to) => fs.copyFileSync(full, to, fs.constants.COPYFILE_EXCL));
   }
 
-  function atomicWrite(rel, text) {
+  // extend: no history copy when the new text only adds to the end of the old one
+  function atomicWrite(rel, text, extend = false) {
     const full = safe(rel);
-    saveHistory(rel, full);
+    if (!extend || !text.startsWith(fs.readFileSync(full, "utf8"))) saveHistory(rel, full);
     const real = fs.realpathSync(full); // keep an in-vault symlink a symlink
     const tmp = path.join(path.dirname(real), `.nexus-tmp-${randomBytes(6).toString("hex")}`);
     try {
@@ -272,11 +309,13 @@ export function createVault(rootDir) {
     } finally {
       fs.rmSync(tmp, { force: true });
     }
+    if (bulking) refresh(rel);
   }
 
   function need(map, rel, kind) {
     safe(rel, kind);
-    scan();
+    if (bulking && map === notes) refresh(rel);
+    else scan();
     const entry = map.get(rel);
     if (!entry) throw fail(404, "That file is not in the folder any more.");
     return entry;
@@ -310,8 +349,10 @@ export function createVault(rootDir) {
     if (title && safeName(title) !== title) fields.title ??= title;
     const text = editNote("", fields, body);
     const file = writeExclusive(dir ? abs(dir) : root, base, ".md", (to) => fs.writeFileSync(to, text, { flag: "wx" }));
-    scan();
-    return dir ? `${dir}/${file}` : file;
+    const rel = dir ? `${dir}/${file}` : file;
+    if (bulking) refresh(rel);
+    else scan();
+    return rel;
   }
 
   /** Moves a note and repoints every link that resolved to it (and its own relative links). */
@@ -350,6 +391,7 @@ export function createVault(rootDir) {
 
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.renameSync(abs(from), target);
+    moveHistory(from, to);
     for (const [rel, text] of edits) atomicWrite(rel, text);
     scan();
     return to;
@@ -396,9 +438,9 @@ export function createVault(rootDir) {
   }
 
   /** Rewrites body and frontmatter in place, keeping every other key. */
-  function update(rel, { meta = {}, body }, version) {
+  function update(rel, { meta = {}, body, extend }, version) {
     const note = writable(rel, version);
-    atomicWrite(rel, editNote(note.text, meta, body));
+    atomicWrite(rel, editNote(note.text, meta, body), extend);
     scan();
     return rel;
   }
@@ -543,6 +585,57 @@ export function createVault(rootDir) {
     scan();
   }
 
+  // ---------- history
+
+  // a folder in history can be named like a note, and can hold the history of others: only stamped files count
+  const stampsIn = (rel) => {
+    if (!plain(rel) || !fs.statSync(abs(rel), { throwIfNoEntry: false })?.isDirectory()) return [];
+    return fs.readdirSync(abs(rel), { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith(".md") && STAMP.test(e.name.slice(0, -3)))
+      .map((e) => e.name.slice(0, -3));
+  };
+
+  /** Older texts of a note, newest first. */
+  function versions(rel) {
+    need(notes, rel, "note");
+    const order = (id) => `${id.slice(0, 24)}${id.slice(25).padStart(9, "0")}`;
+    return stampsIn(`.nexus/history/${rel}`)
+      .sort((a, b) => (order(a) < order(b) ? 1 : -1))
+      .map((id) => ({
+        id,
+        at: id.slice(0, 24).replace(/T(\d\d)-(\d\d)-(\d\d)-/, "T$1:$2:$3."),
+        size: fs.statSync(abs(`.nexus/history/${rel}/${id}.md`)).size,
+      }));
+  }
+
+  function version(rel, id) {
+    need(notes, rel, "note");
+    if (typeof id !== "string" || !STAMP.test(id) || !stampsIn(`.nexus/history/${rel}`).includes(id)) {
+      throw fail(404, "That older version is not there.");
+    }
+    return { text: fs.readFileSync(abs(`.nexus/history/${rel}/${id}.md`), "utf8") };
+  }
+
+  function moveHistory(from, to) {
+    // the log's history stays in its folder, so that erasing the log still removes it
+    if (inFolder(from, LOG_FOLDER) && !inFolder(to, LOG_FOLDER)) return;
+    const [a, b] = [`.nexus/history/${from}`, `.nexus/history/${to}`];
+    try {
+      const ids = stampsIn(a);
+      if (!ids.length || !plain(b)) return;
+      fs.mkdirSync(abs(b), { recursive: true });
+      if (fs.statSync(abs(a)).ino === fs.statSync(abs(b)).ino) return; // only the case changed
+      for (const id of ids) {
+        const old = abs(`${a}/${id}.md`);
+        writeExclusive(abs(b), id.slice(0, 24), ".md", (file) => fs.copyFileSync(old, file, fs.constants.COPYFILE_EXCL));
+        fs.rmSync(old);
+      }
+      fs.rmdirSync(abs(a)); // fails, and should, when it holds more
+    } catch {
+      // what could not move stays where it was
+    }
+  }
+
   // ---------- watching
 
   function watch() {
@@ -576,19 +669,22 @@ export function createVault(rootDir) {
     watcher = null;
   }
 
-  fs.rmSync(abs(".nexus/tmp"), { recursive: true, force: true });
+  if (!keepTmp) fs.rmSync(abs(".nexus/tmp"), { recursive: true, force: true });
   scan();
 
   return {
     root,
     name: path.basename(root),
-    scan, watch, close, safe, get, create, patch, save, update, addRaw, tempFile, trash, restore, search, appendLog, erase,
+    scan, watch, close, safe, bulk, versions, version, get, create, patch, save, update, addRaw, tempFile, trash, restore, search, appendLog, erase,
     onChange: (listener) => listeners.add(listener),
     state: () => ({ notes: [...derive().notes.values()], raw: derive().raw }),
     // For asking: the last scan's text and the same link rules the graph uses, without rescanning per note.
     body: (rel) => parseNote(notes.get(rel).text).body,
     resolver: (filter) => buildResolver(filter ? [...notes.keys()].filter((p) => filter(p)) : notes.keys()),
     note: (rel) => derive().notes.get(rel),
+    // For imported chats: where each one's note is, and a body as it is on disk now.
+    chats: () => new Map([...notes.values()].filter((n) => n.chat).map((n) => [n.chat, n.path]).reverse()),
+    current: (rel) => parseNote(need(notes, rel, "note").text).body,
     raw: (rel) => need(raws, rel, "raw"),
   };
 }

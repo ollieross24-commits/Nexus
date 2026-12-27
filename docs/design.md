@@ -4,7 +4,7 @@ Nexus shows a folder of markdown files as a human body. It runs on your own comp
 
 ## What goes where
 
-Every dot on screen is exactly one file. Skin, brain, brainstem and stomach are drawn as faint contour surfaces, never as dots.
+Every dot on screen is exactly one file. Skin, brain, brainstem and stomach are drawn as solid surfaces, never as dots.
 
 - **Importance** is a number from 0 to 100, kept in a note's frontmatter as `importance`. A note without one gets an automatic score of at most 89, so a hand-set 100 outranks every automatic one.
 - **Rank** orders all notes by importance, highest first, ties by path. The rank alone decides the place.
@@ -44,6 +44,32 @@ An optional log of what the user does on this computer, for themselves. macOS on
 
 `server/tracker.js` owns the settings, the ignore rules and the writing. `server/mac/watch.jxa` runs for as long as recording is on, prints one JSON line per sample and shows the menu bar item. `server/mac/screen-text.jxa` reads one window and exits. Both run with macOS's own `osascript`, so there is nothing to compile.
 
+## Chats
+
+Conversations with AI assistants become ordinary notes, one note per conversation, in `Chats/<Source>/2026-12-27 Title.md` (local date it began).
+
+- **From a file:** the export of ChatGPT or Claude, as the `.zip` they send or the JSON inside it. ChatGPT may split it into `conversations-0.json`, `conversations-1.json` and so on.
+- **From this computer:** Claude Code (`~/.claude/projects/*/*.jsonl`) and Codex (`~/.codex/sessions/**/*.jsonl`), each with its own switch, off until turned on. While one is on, new messages arrive within seconds. The switches live in `~/.nexus/chats.json`, keyed by vault folder, so a synced vault never starts reading another computer.
+- **Whose words:** every turn starts with a heading, `## You` or `## ChatGPT` and so on, so the two never mix. Only what was said is kept: no thinking, tool calls, tool results, system text or side agents.
+- **Kept out:** `redact()` removes keys and card numbers before anything is written.
+- **Frontmatter:** `created` (when it began), `chat` (`<source>:<id>`, which finds the note again after a rename or a move), `importance: 10` so chats fill the body and not the brain, `tags` with the project folder's name for Claude Code and Codex.
+- **Again:** importing twice adds only what is new. `.nexus/chats.json` holds, for each chat id, how many turns were written and a hash of the body. A body that Nexus wrote is replaced; when the old body is not simply the start of the new one, it goes to history first. A body the user edited is never rewritten: new turns are added at its end. A chat whose note was deleted stays deleted.
+
+`server/chats.js` reads the formats and keeps the switches.
+
+## Older versions
+
+`.nexus/history/<path>/` already holds the text before every overwrite. The page lists those versions, shows one, and brings one back by saving it as the newest text, so nothing is lost. History follows a note that is renamed or moved, except out of the activity log.
+
+## Assistants
+
+`nexus mcp <folder>` is a Model Context Protocol server on standard input and output, so Claude Code, Codex, Cursor and others can use the notes. The assistant starts it; Nexus itself need not be open.
+
+- **Off until turned on:** `assistants` in `.nexus/access.json`, a boolean. Missing or unreadable means off. It is checked on every call, so turning it off works at once.
+- **Sections:** the same rule as for AI. A blocked note is never named: not in results, not as a link target.
+- **Tools:** `search_notes { query }`, `recent_notes { days }`, `read_note { path, offset? }`, `save_note { title, text, tags? }`. Saving always makes a new note in `From assistants/`, with `created` and `by` (the client's name), and never changes one.
+- What an assistant reads goes to that assistant's provider. The page says so next to the switch.
+
 ## Parts
 
 | Path | Job |
@@ -51,6 +77,8 @@ An optional log of what the user does on this computer, for themselves. macOS on
 | `shared/anatomy.js` | Pure functions: rank, room in each region, a body note's pass and height. Used by server and browser. |
 | `server/access.js` | Which sections AI may read |
 | `server/tracker.js`, `server/mac/` | The activity log |
+| `server/chats.js` | Turns AI conversations into notes |
+| `server/mcp.js` | Lets assistants search, read and add notes |
 | `server/index.js` | Command line entry: `nexus [folder] [--port 4177] [--no-open] [--demo]` |
 | `server/app.js` | HTTP routes, static files, server-sent events |
 | `server/vault.js` | Scans, watches, reads and writes the folder |
@@ -78,7 +106,7 @@ my-vault/
   .nexus/trash/           deleted files
 ```
 
-Frontmatter keys Nexus uses: `title`, `tags`, `importance`, `source` (raw path a note was digested from). Every other key, and comments, survive edits.
+Frontmatter keys Nexus uses: `title`, `tags`, `importance`, `source` (raw path a note was digested from), `created` (ISO time), `chat` and `by`. Every other key, and comments, survive edits.
 
 ## HTTP contract
 
@@ -86,7 +114,8 @@ JSON unless noted. Errors are `{ "error": "sentence for the user" }` with a fitt
 
 ```
 Note = { path, title, folder, tags: [], importance, pinned, region, links: [path], backlinks: [path],
-         words, mtime, source, excerpt }
+         words, mtime, created, source, excerpt }
+       created: ISO time from frontmatter, or null
        region: "brainstem" | "brain" | "body", from the note's rank; pinned: importance is set in frontmatter
 Raw  = { path, kind: "link"|"pdf"|"image"|"text"|"file", name, url, size, mtime, note }
        note: path of the note digested from it, or null
@@ -94,7 +123,7 @@ Job  = { id, kind: "digest"|"sort"|"rewrite", path, status: "queued"|"running"|"
          step, error, note }
 
 GET    /api/state                  { vault, notes, raw, jobs, ai: { provider: "api"|"claude-cli"|null, sortModel, writeModel },
-                                     access: { sections, others, error }, tracker: Tracker }
+                                     access: { sections, others, assistants, error }, tracker: Tracker }
 GET    /api/note?path=             Note + { text, body, version }        text is the whole file, body has no frontmatter
 PUT    /api/note                   { path, text, version } -> same as GET; 409 when the file changed on disk
 POST   /api/note                   { title, folder?, body?, importance?, tags? } -> 201 same as GET
@@ -115,7 +144,14 @@ POST   /api/ask                    { question } (1 to 2,000 characters) -> newli
                                    { step: "choosing" }, { step: "reading", count }, then { answer, sources: [path], partial? }
                                    or { error }. 400, 429 (two already running) and 503 come back as plain errors.
                                    Closing the connection cancels it. Writes nothing.
-PUT    /api/access                 { sections: { [name]: boolean }, others: boolean } -> access
+PUT    /api/access                 { sections: { [name]: boolean }, others: boolean, assistants?: boolean } -> access; assistants keeps its value when left out
+GET    /api/history?path=          [{ id, at, size }] older versions of a note, newest first. at is an ISO time
+GET    /api/history/version?path=&id=  { text }
+GET    /api/chats                  { sources: [{ id: "claude-code"|"codex", label, on, found }] }   found: conversations on this computer
+PUT    /api/chats                  { id, on } -> same as GET. The first read goes on after the answer; notes arrive as state events
+POST   /api/chats/import?name=     request body is the bytes, at most 2 GB -> { source, added, updated, unchanged, deleted }
+                                   deleted: left out because the user deleted that note. 422 when it is not an export Nexus knows
+GET    /api/assistants             { command, config } the shell line for Claude Code, and the JSON other assistants take
 PUT    /api/tracker                { on?, screenText?, safariPages?, ignore?: [string] } -> Tracker. 422 when this computer is not supported
 POST   /api/tracker/permission     {} opens the Screen Recording page of System Settings
 DELETE /api/tracker/log            {} deletes the whole log for good, also its copies in .nexus/trash and .nexus/history
@@ -145,7 +181,6 @@ body.select(path | null);          // rings the point, draws lines to linked not
 body.view("body" | "head" | "stomach" | "front");
 body.setTheme("dark" | "light");
 body.setAutoTurn(boolean);
-body.colorOf(note) -> "#rrggbb"    // colour of the note's top folder, for legends and lists
 body.pathsIn(anchorId) -> [path]   // notes near a callout
 body.dispose();
 ```
@@ -156,9 +191,13 @@ body.dispose();
 ## Look
 
 - **Product.** A private place for markdown and raw files, for someone who hoards notes and wants to see them.
-- **Character.** Anatomical, exact, a little uncanny.
-- **World.** A plate in an anatomy atlas: a thin pencil contour, stippled with the files.
-- **Moments.** The body itself. Nothing else on the page is colourful.
-- **Signature.** Thin leader lines with small serif captions, as on an atlas plate.
+- **Character.** Precise, quiet, luxurious.
+- **World.** A museum piece in a dark room: smoked glass, polished metal, one soft light.
+- **Moments.** The body itself. Everything around it is quiet.
+- **Signature.** Hairline callouts with a part's name and its count.
 
-Dark theme is the default, ivory contour on neutral graphite. The light theme is ink on bone paper. Surfaces are nearly clear face on and end in a fine line at the silhouette, with only the nearest surface of each layer showing. Dots carry the picture: folder colours, large when files are few, small and separate at thousands, faint on the far side. Newsreader sets captions and note titles, Instrument Sans sets the interface. One vermilion accent marks selection and the brainstem. No glow, no gradients, no emoji.
+The skin is smoked glass and the brain is dark platinum. Every file is one small platinum bead, the same colour for all; raw items are open rings. Champagne marks what is chosen, found or lit, and nothing else. Choosing a folder in the Folders view lights its files on the body.
+
+The dark theme is the default. In both themes the sidebar, the body and its controls share one page colour, and only an open note sits on its own sheet. Mona Sans sets everything, wide and light at large sizes. No other hues, no glow, no emoji.
+
+The Mac window hides its title bar and sets the class `mac` on `<html>`, so the page can leave room for the window buttons.

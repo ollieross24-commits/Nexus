@@ -57,6 +57,15 @@ func loginEnvironment() -> [String: String] {
     return env
 }
 
+// The page runs to the top edge; this strip over it keeps the window draggable.
+final class DragStrip: NSView {
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: event) }
+    }
+}
+
+let pageColor = NSColor(srgbRed: 8 / 255, green: 9 / 255, blue: 10 / 255, alpha: 1)
+
 @MainActor func ask(_ title: String, _ text: String, _ buttons: [String]) -> Int {
     let alert = NSAlert()
     alert.messageText = title
@@ -87,16 +96,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
-        webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let configuration = WKWebViewConfiguration()
+        // The page leaves room for the traffic lights only here.
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: "document.documentElement.classList.add('mac')", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Nexus"
         window.contentMinSize = NSSize(width: 380, height: 500)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentView = webView
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.backgroundColor = pageColor
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820))
+        webView.frame = content.bounds
+        webView.autoresizingMask = [.width, .height]
+        content.addSubview(webView)
+        let strip = DragStrip(frame: NSRect(x: 0, y: 820 - 28, width: 1280, height: 28))
+        strip.autoresizingMask = [.width, .minYMargin]
+        content.addSubview(strip)
+        window.contentView = content
+        window.makeFirstResponder(webView)
         window.center()
         window.setFrameAutosaveName("main")
         window.makeKeyAndOrderFront(nil)
@@ -112,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func blank() {
-        webView.loadHTMLString("<body style=\"background:#131312\"></body>", baseURL: nil)
+        webView.loadHTMLString("<body style=\"background:#08090a\"></body>", baseURL: nil)
     }
 
     func openSavedFolder() {

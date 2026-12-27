@@ -90,7 +90,28 @@ export function readBody(buffer) {
   const position = Float32Array.from(new Int16Array(buffer, 8, n * 3), (c) => c / 16000);
   const normal = Float32Array.from(new Int8Array(buffer, 8 + n * 6, n * 3), (c) => c / 127);
   const region = new Uint8Array(buffer, 8 + n * 9, n);
-  return smoothed({ position, normal, region, index: new Uint16Array(buffer, 8 + n * 10, m) });
+  const coarse = new Uint16Array(buffer, 8 + n * 10, m); // the triangles before splitting; their corners stay first
+  const mesh = smoothed({ position, normal, region, index: coarse });
+  relax(mesh.normal, mesh.index, 16); // byte normals and split triangles show up as facets in a glossy highlight
+  return { ...mesh, coarse };
+}
+
+// Averages every normal with its neighbours, `times` over, in place.
+export function relax(normal, index, times) {
+  const sum = new Float32Array(normal.length);
+  while (times--) {
+    sum.set(normal);
+    for (let t = 0; t < index.length; t += 3)
+      for (let e = 0; e < 3; e++) {
+        const a = index[t + e] * 3, b = index[t + ((e + 1) % 3)] * 3;
+        for (let k = 0; k < 3; k++) { sum[a + k] += normal[b + k]; sum[b + k] += normal[a + k]; }
+      }
+    for (let i = 0; i < normal.length; i += 3) {
+      const len = Math.hypot(sum[i], sum[i + 1], sum[i + 2]) || 1;
+      for (let k = 0; k < 3; k++) normal[i + k] = sum[i + k] / len;
+    }
+  }
+  return normal;
 }
 
 // Splits every triangle in four, bulging the new corners along the normals, so silhouettes are not faceted.
