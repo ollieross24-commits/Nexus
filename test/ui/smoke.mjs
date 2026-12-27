@@ -139,6 +139,18 @@ await flow("open a note from the list", async () => {
   await until("the note title", async () => (await page.textContent("#note .title h2")) === title);
 });
 
+await flow("a click survives the list redrawing under it", async () => {
+  const row = page.locator("#list .vl-row:not([aria-expanded])").nth(1);
+  const title = await row.getAttribute("title");
+  const box = await row.boundingBox();
+  await page.mouse.move(box.x + 40, box.y + 10);
+  await page.mouse.down();
+  await Promise.all([page.waitForResponse("**/api/state"), server.broadcast("state", {})]);
+  await new Promise((done) => setTimeout(done, 200)); // time for the redraw that must not happen yet
+  await page.mouse.up();
+  await until("the note title", async () => (await page.textContent("#note .title h2")) === title);
+});
+
 await flow("edit and autosave reaches disk", async () => {
   await edit("Weekly rhythm.md");
   await page.keyboard.type(" zebrafinch");
