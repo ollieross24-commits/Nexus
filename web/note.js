@@ -6,6 +6,7 @@ import { runJobs } from "./stomach.js";
 import { openVersions } from "./versions.js";
 import { folders } from "./sidebar.js";
 import { allowsPath, inLog, explain } from "./access.js";
+import { sealedRow, refreshSealed, saveProof, publicOn } from "./seals.js";
 import { rankOf, regionOf } from "/shared/anatomy.js";
 
 // One session per open note, so a save that finishes late still writes to the right file.
@@ -145,6 +146,11 @@ async function older() {
   if (!(await flush())) return toast("Resolve the unsaved text first");
   openVersions(path);
 }
+async function prove() {
+  const { path } = s.note;
+  if (!(await flush())) return toast("Resolve the unsaved text first");
+  saveProof(path);
+}
 async function remove() {
   const x = s;
   if (!(await flush(x))) return toast("Resolve the unsaved text first");
@@ -196,6 +202,7 @@ function properties(n) {
       h("div.head", {}, num, n.pinned && h("button.link", { "data-f": "auto", onclick: () => patch({ importance: null }) }, "Automatic")),
       slider,
       words)),
+    prop("Sealed", sealedRow(n.path)),
     n.source && prop("Source", h("a", { href: rawUrl(n.source), target: "_blank", rel: "noopener noreferrer" }, n.source)),
     n.backlinks.length > 0 && prop("Linked from", h("ul", {}, n.backlinks.map((p) => h("li", {}, noteLink(p))))));
 }
@@ -225,6 +232,7 @@ function render() {
     { label: "Rename", run: rename },
     { label: "Move to folder", run: move },
     { label: "Older versions", run: older },
+    ...(publicOn ? [{ label: "Save proof", run: prove }] : []),
     { label: "Sort with AI", run: () => ai(false) },
     { label: "Rewrite with AI", hint: "The old version is kept in .nexus/history", run: () => ai(true) },
     { label: "Delete", run: remove },
@@ -303,6 +311,7 @@ async function sync() {
       // Other notes moving can change this one's rank without touching it.
       const words = $("#imp-words");
       if (words) words.textContent = where(x.note);
+      refreshSealed(); // a seal or a block can arrive without the note changing
       return;
     }
     x.note = fresh;

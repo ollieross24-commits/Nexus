@@ -332,7 +332,7 @@ export function createVault(rootDir, { keepTmp = false } = {}) {
 
   function get(rel) {
     const entry = need(notes, rel, "note");
-    return { ...derive().notes.get(rel), text: entry.text, body: parseNote(entry.text).body, version: versionOf(entry.text) };
+    return { ...derive().notes.get(rel), text: entry.text, readonly: entry.readonly, body: parseNote(entry.text).body, version: versionOf(entry.text) };
   }
 
   function cleanFolder(folder) {
@@ -585,6 +585,33 @@ export function createVault(rootDir, { keepTmp = false } = {}) {
     scan();
   }
 
+  // ---------- seals
+
+  /** What a seal covers: every note and every older version. The activity log is left out, however it is reached. */
+  function sealable() {
+    scan();
+    const logged = (rel) => {
+      let real = rel;
+      try {
+        real = path.relative(root, fs.realpathSync(abs(rel))).split(path.sep).join("/");
+      } catch {}
+      return inFolder(rel, LOG_FOLDER) || inFolder(real, LOG_FOLDER);
+    };
+    const out = [...notes.keys()].filter((rel) => !logged(rel));
+    const under = (rel) => {
+      for (const entry of fs.readdirSync(abs(`.nexus/history/${rel}`), { withFileTypes: true })) {
+        const child = rel ? `${rel}/${entry.name}` : entry.name;
+        // a link is neither here, so nothing leads out
+        if (entry.isDirectory()) under(child);
+        else if (entry.isFile() && entry.name.endsWith(".md") && STAMP.test(entry.name.slice(0, -3)) && !logged(rel)) {
+          out.push(`.nexus/history/${child}`);
+        }
+      }
+    };
+    if (plain(".nexus/history") && fs.existsSync(abs(".nexus/history"))) under("");
+    return out;
+  }
+
   // ---------- history
 
   // a folder in history can be named like a note, and can hold the history of others: only stamped files count
@@ -675,7 +702,7 @@ export function createVault(rootDir, { keepTmp = false } = {}) {
   return {
     root,
     name: path.basename(root),
-    scan, watch, close, safe, bulk, versions, version, get, create, patch, save, update, addRaw, tempFile, trash, restore, search, appendLog, erase,
+    scan, watch, close, safe, bulk, versions, version, get, create, patch, save, update, addRaw, tempFile, trash, restore, search, appendLog, erase, sealable,
     onChange: (listener) => listeners.add(listener),
     state: () => ({ notes: [...derive().notes.values()], raw: derive().raw }),
     // For asking: the last scan's text and the same link rules the graph uses, without rescanning per note.

@@ -10,6 +10,8 @@ import { openAccess, accessSummary, allowsPath, inLog } from "./access.js";
 import { initActivity } from "./activity.js";
 import { openChats, initChats } from "./chats.js";
 import { connectAssistant } from "./assistants.js";
+import { openGrowth, watchGrowth, closeGrowth, growthTake } from "./growth.js";
+import { openSeals } from "./seals.js";
 
 for (const el of document.querySelectorAll("[data-icon]")) el.prepend(icon(el.dataset.icon));
 const narrow = matchMedia("(max-width: 899px)");
@@ -140,19 +142,13 @@ function drawBody() {
   const key = JSON.stringify([notes.map((n) => [n.path, n.importance, n.region, n.folder, n.links]), raw.map((r) => [r.path, r.note])]);
   if (store.body && key !== dataKey) {
     dataKey = key;
-    store.body.setData({ notes, raw });
+    if (!growthTake()) store.body.setData({ notes, raw });
   }
 }
 
-function regionPaths(id) {
-  const { notes, raw } = store.state;
-  if (id === "stomach") return raw.filter((r) => !r.note).map((r) => r.path);
-  if (id === "brain" || id === "brainstem") return notes.filter((n) => n.region === id).map((n) => n.path);
-  // Only the body knows which dot sits on which limb; without pathsIn() the whole body region is focused.
-  return store.body?.pathsIn?.(id) || notes.filter((n) => n.region === "body").map((n) => n.path);
-}
 function pickRegion(id) {
-  const paths = new Set(regionPaths(id));
+  // the body knows who is where, also while Growth shows an earlier moment
+  const paths = new Set(store.body.pathsIn(id));
   const label = id[0].toUpperCase() + id.slice(1);
   if (id === "stomach") {
     emit("show-stomach");
@@ -219,6 +215,11 @@ function toggleTurn() {
   $("#turn").textContent = turning ? "Turning on" : "Turning off";
 }
 
+function grow(start = openGrowth) {
+  if (narrow.matches) go("body");
+  start();
+}
+
 function sortAll() {
   const paths = store.state.notes.map((n) => n.path).filter((p) => allowsPath(p) && !inLog(p));
   if (paths.length) runJobs("/api/organize", { paths, rewrite: false });
@@ -234,6 +235,8 @@ const commands = [
   { label: "Bring in chats", run: openChats },
   { label: "Connect an assistant", run: () => (store.state.access?.assistants ? connectAssistant() : openAccess()) },
   { label: "Activity", run: openActivity },
+  { label: "Seals and timestamps", run: openSeals },
+  { label: "Watch it grow", run: () => grow(watchGrowth) },
   { label: "Toggle theme", run: toggleTheme },
   { label: "View head", run: () => view("head") },
   { label: "View whole body", run: () => view("body") },
@@ -251,7 +254,7 @@ addEventListener("keydown", (e) => {
     if (closeMenu() || closeWide()) return;
     if (store.openPath || askOpen()) { emit("close"); $("#list").focus(); }
     else if (narrow.matches && document.body.dataset.sheet !== "body") go("body");
-    else if (!clearFilter()) { store.body?.setFocus(null); document.activeElement.blur(); }
+    else if (!closeGrowth() && !clearFilter()) { store.body?.setFocus(null); document.activeElement.blur(); }
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
@@ -273,6 +276,7 @@ $("#theme").addEventListener("click", toggleTheme);
 $("#access-btn").addEventListener("click", openAccess);
 $("#rec-btn").addEventListener("click", openActivity);
 $("#turn").addEventListener("click", toggleTurn);
+$("#growth").addEventListener("click", () => grow());
 for (const b of document.querySelectorAll("[data-cam]")) b.addEventListener("click", () => store.body?.view(b.dataset.cam));
 for (const b of $("#bar").children) b.addEventListener("click", () => go(b.dataset.go));
 on("opened", (path) => { if (path) $("#tip").hidden = true; else if (narrow.matches) go(document.body.dataset.sheet || "body"); });

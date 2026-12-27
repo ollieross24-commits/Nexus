@@ -86,6 +86,20 @@ Claude Code, Codex, Cursor and other assistants that support the Model Context P
 
 They only get the sections you allow, and links to other notes are hidden. A note that mentions a private one in plain words still says so. What an assistant reads goes to the company behind it.
 
+## Watch it grow
+
+Press **Growth** under the body, or choose **Watch it grow** from the commands (Ctrl or Cmd K). Drag the slider to any point in time, or press play to see the body build itself from the first file to now in about 14 seconds. Each note is ranked among the files that existed at that moment, so the brain fills first.
+
+The time of a note is `created` in its frontmatter, or else when the file last changed. Each step of the slider adds about as many files as the one before, so long quiet stretches are skipped. It only changes what the body shows. Nothing is written or sent.
+
+## Seals
+
+A seal records that these exact texts existed at a certain time. Seals start by themselves: Nexus makes one shortly after a change, then at most once an hour, from fingerprints of your notes and their older versions. The activity log is left out. Each note shows when it was sealed, and **Seals and timestamps** in the commands seals now or checks every seal.
+
+Seals stay on your computer, in `.nexus/seals/`, until you turn on **Public timestamp**. Nexus then sends a 32-byte fingerprint to the public [OpenTimestamps](https://opentimestamps.org) calendars, which record it in Bitcoin. It holds none of your words, titles or file names, but the calendars see your internet address. Once it is on, **Save proof** in a note's menu downloads the note and its `.ots` file, which anyone can check with OpenTimestamps' free tools. Nexus shows the block number it was given and does not check it itself.
+
+A seal proves that a text existed by a certain time, not who wrote it.
+
 ## Your files
 
 - Notes stay ordinary `.md` files. Nexus keeps importance, tags and source in the frontmatter at the top of a note, and leaves any other keys alone.

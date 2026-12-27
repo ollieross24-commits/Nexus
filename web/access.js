@@ -74,7 +74,10 @@ export async function openAccess() {
     ],
     actions: [{ label: "Cancel", value: "" }, { label: "Save", value: "ok", primary: true }],
     // Connecting closes without saving, so it is not offered beside unsaved changes.
-    onopen: (dlg) => dlg.addEventListener("change", () => (other.connect.hidden = true)),
+    onopen: (dlg) => {
+      rows[0].input.focus(); // not the scrolling list around it
+      dlg.addEventListener("change", () => (other.connect.hidden = true));
+    },
   });
   if (res === "connect") return connectAssistant();
   if (res !== "ok") return;

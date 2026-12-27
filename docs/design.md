@@ -70,6 +70,19 @@ Conversations with AI assistants become ordinary notes, one note per conversatio
 - **Tools:** `search_notes { query }`, `recent_notes { days }`, `read_note { path, offset? }`, `save_note { title, text, tags? }`. Saving always makes a new note in `From assistants/`, with `created` and `by` (the client's name), and never changes one.
 - What an assistant reads goes to that assistant's provider. The page says so next to the switch.
 
+## Seals
+
+A seal says: these exact files existed at this time. It is made from fingerprints (SHA-256) and holds no words.
+
+- **When:** a minute after the first unsealed change, then at most once an hour while Nexus runs, and on request. It covers every note and every file in `.nexus/history/` whose fingerprint is not in an earlier seal. The activity log is left out, so that erasing it leaves nothing behind.
+- **Where:** `.nexus/seals/<stamp>.json`: `{ at, previous, items: [{ path, hash, nonce }], root, stamps: [{ calendar, proof, block }] }`. `previous` is the root of the seal before, so a changed or missing seal shows. Seals are never rewritten, except to fill in `stamps`.
+- **Root:** each leaf is `sha256(hash + nonce)`, with a random 16-byte nonce, so that the proof of one note tells nothing about the others. The first leaf is `sha256(JSON.stringify([at, previous, paths]))`, so the time and the names are sealed too. Pairs are joined as `sha256(left + right)`, and an odd one moves up as it is.
+- **Public timestamp:** off until the user turns it on, since it is the one thing Nexus sends by itself. It sends `sha256(root + nonce)`, 32 bytes that say nothing about the notes, to the public OpenTimestamps calendars, which put it in the Bitcoin chain within hours or a day. Seals wait and are sent again when there was no network. The setting is per computer, in `~/.nexus/seals.json`.
+- **Proof of a note:** the note and a standard `.ots` file, which anyone can check with OpenTimestamps' own tools and without Nexus. Nexus reads the block number out of a proof but does not check it against the Bitcoin chain, and says so.
+- **Checking:** the whole chain is recomputed on request. A sealed text that is neither the note nor one of its older versions any more is counted, not called tampering: files can be edited outside Nexus.
+
+`server/seals.js` makes and checks seals. `server/ots.js` reads and writes the OpenTimestamps format.
+
 ## Parts
 
 | Path | Job |
@@ -79,6 +92,7 @@ Conversations with AI assistants become ordinary notes, one note per conversatio
 | `server/tracker.js`, `server/mac/` | The activity log |
 | `server/chats.js` | Turns AI conversations into notes |
 | `server/mcp.js` | Lets assistants search, read and add notes |
+| `server/seals.js`, `server/ots.js` | Seals and public timestamps |
 | `server/index.js` | Command line entry: `nexus [folder] [--port 4177] [--no-open] [--demo]` |
 | `server/app.js` | HTTP routes, static files, server-sent events |
 | `server/vault.js` | Scans, watches, reads and writes the folder |
@@ -152,6 +166,12 @@ PUT    /api/chats                  { id, on } -> same as GET. The first read goe
 POST   /api/chats/import?name=     request body is the bytes, at most 2 GB -> { source, added, updated, unchanged, deleted }
                                    deleted: left out because the user deleted that note. 422 when it is not an export Nexus knows
 GET    /api/assistants             { command, config } the shell line for Claude Code, and the JSON other assistants take
+GET    /api/seals                  { public: boolean, last: ISO time|null, count, waiting, error }   waiting: seals not in Bitcoin yet
+PUT    /api/seals                  { public } -> same as GET
+POST   /api/seals                  {} seals now -> same as GET
+GET    /api/seals/check            { ok, seals, files, changed, problem }   problem: a sentence, when the chain is broken
+GET    /api/seals/note?path=       { at, block, waiting } of the note as it is now, or { at: null }
+GET    /api/seals/proof?path=      the .ots file, also while it waits for Bitcoin; 409 when no calendar has the note as it is now
 PUT    /api/tracker                { on?, screenText?, safariPages?, ignore?: [string] } -> Tracker. 422 when this computer is not supported
 POST   /api/tracker/permission     {} opens the Screen Recording page of System Settings
 DELETE /api/tracker/log            {} deletes the whole log for good, also its copies in .nexus/trash and .nexus/history
@@ -175,7 +195,7 @@ GET    /api/events                 SSE. event "state": refetch /api/state. event
 import { createBody } from "./body.js";
 const body = await createBody(canvas, { onHover(item | null, {x, y}), onSelect(item | null), onAnchors(anchors) });
 // item: { type: "note" | "raw", path }
-body.setData({ notes, raw });      // animates from the old layout; cheap to call again
+body.setData({ notes, raw }, { pace });  // animates from the old layout; cheap to call again. pace: seconds over which new files set out (1.8)
 body.setFocus(Set<path> | null);   // dims everything else
 body.select(path | null);          // rings the point, draws lines to linked notes, moves the camera near it
 body.view("body" | "head" | "stomach" | "front");

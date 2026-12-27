@@ -96,13 +96,14 @@ const metalFragment = `
 // Each file is a small sphere drawn into a point sprite.
 const nodeVertex = `
   attribute vec3 aFrom; attribute vec3 aVia; attribute vec3 aNormal; attribute vec3 color;
-  attribute float aDelay; attribute float aSize; attribute float aSpace; attribute float aKind; attribute float aDim;
+  attribute float aDelay; attribute float aDur; attribute float aSize; attribute float aSpace; attribute float aKind; attribute float aDim;
   uniform float uTime, uZoom, uDpr, uScale;
   varying vec3 vColor; varying float vA, vSize, vKind, vLight;
   ${STUDIO}
   void main() {
-    float t = clamp((uTime - aDelay) / 1.6, 0.0, 1.0);
-    t = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    // a negative duration: the dot was already under way, so it only slows down (see progress() below)
+    float t = clamp((uTime - aDelay) / abs(aDur), 0.0, 1.0);
+    t = aDur < 0.0 ? 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t) : t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
     vec3 p = mix(mix(aFrom, aVia, t), mix(aVia, position, t), t);
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     vec3 n = normalize(normalMatrix * aNormal + vec3(0.0, 0.0, 1e-5)), v = normalize(-mv.xyz);
@@ -212,6 +213,11 @@ function farthest(placed, draw) {
 }
 
 const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10); // long and soft at both ends
+// How far along a flight a dot is, matching the vertex shader.
+const progress = (time, delay, dur) => {
+  const t = Math.min(1, Math.max(0, (time - delay) / Math.abs(dur)));
+  return dur < 0 ? 1 - (1 - t) ** 3 : ease(t);
+};
 
 export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) {
   let renderer;
@@ -233,7 +239,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
 
   const U = {
     uScale: { value: 1000 }, uDpr: { value: 1 }, uBg: { value: new THREE.Color() }, uLight: { value: 0 },
-    uTime: { value: 99 }, uZoom: { value: 1 }, uDim: { value: 1 }, uDetail: { value: 0 },
+    uTime: { value: 0 }, uZoom: { value: 1 }, uDim: { value: 1 }, uDetail: { value: 0 },
   };
   const add = (object, order) => { object.renderOrder = order; object.frustumCulled = false; scene.add(object); return object; };
 
@@ -273,7 +279,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
   const nodeMaterial = new THREE.ShaderMaterial({ uniforms: U, vertexShader: nodeVertex, fragmentShader: nodeFragment,
     transparent: true, premultipliedAlpha: true, depthWrite: false, depthTest: false });
   const nodes = add(new THREE.Points(new THREE.BufferGeometry(), nodeMaterial), 5);
-  const FIELDS = { position: 3, aFrom: 3, aVia: 3, aNormal: 3, color: 3, aDelay: 1, aSize: 1, aSpace: 1, aKind: 1, aDim: 1 };
+  const FIELDS = { position: 3, aFrom: 3, aVia: 3, aNormal: 3, color: 3, aDelay: 1, aDur: 1, aSize: 1, aSpace: 1, aKind: 1, aDim: 1 };
   let capacity = 0, A = {};
   function reserve(n) {
     if (n <= capacity) return;
@@ -310,7 +316,10 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
   // State
   let list = [], byPath = new Map(), theme = THEMES.dark;
   let selected = null, hovered = null, focus = null, autoTurn = true, down = null;
-  let flight = null, dataStart = -1e9, dataEnd = 0;
+  // seconds since the body was made; a flight keeps its start time however often the data changes
+  const epoch = performance.now();
+  const clock = () => (performance.now() - epoch) / 1000;
+  let flight = null, dataEnd = 0;
   const counts = Object.fromEntries(ANCHORS.map(([id]) => [id, 0]));
 
   // Files are one material: folders no longer colour them.
@@ -334,7 +343,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
 
   // Where a node is right now, matching the vertex shader.
   function positionOf(i, out, time = U.uTime.value) {
-    const t = ease(Math.min(1, Math.max(0, (time - A.aDelay[i]) / 1.6)));
+    const t = progress(time, A.aDelay[i], A.aDur[i]);
     const a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t, j = i * 3;
     return out.set(
       a * A.aFrom[j] + b * A.aVia[j] + c * A.position[j],
@@ -415,11 +424,14 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     }
   }
 
-  function setData({ notes = [], raw = [] }) {
-    const now = performance.now() / 1000;
-    const time = now - dataStart, still = calm.matches;
-    const old = byPath, v = new THREE.Vector3(), from = new Map();
-    for (const [path, node] of old) from.set(path, positionOf(node.index, v, time).toArray());
+  // pace: seconds over which new files set out; flights are never longer than three times that.
+  function setData({ notes = [], raw = [] }, { pace: spread = 1.8 } = {}) {
+    const time = clock(), still = calm.matches, duration = Math.min(1.6, 3 * spread);
+    const old = byPath, v = new THREE.Vector3(), was = new Map();
+    for (const [path, { index: i, p }] of old) {
+      was.set(path, { to: p, at: positionOf(i, v, time).toArray(), from: A.aFrom.slice(i * 3, i * 3 + 3),
+        via: A.aVia.slice(i * 3, i * 3 + 3), delay: A.aDelay[i], dur: A.aDur[i] });
+    }
 
     const next = notes.map((item) => ({ path: item.path, item, region: item.region, raw: false }))
       .concat(raw.filter((r) => r.note === null).map((item) => ({ path: item.path, item, region: "stomach", raw: true })));
@@ -431,19 +443,43 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     for (const id in counts) counts[id] = 0;
     // clearly visible with few files, finer as they add up
     const base = Math.max(3.4, Math.min(11, 7.4 * (200 / next.length) ** 0.28));
-    let fresh = 0;
+    let fresh = 0, end = 0;
     const freshTotal = next.reduce((s, n) => s + (old.has(n.path) ? 0 : 1), 0);
     next.forEach((node, i) => {
       node.index = i;
       byPath.set(node.path, node);
       counts[node.part]++;
-      const known = from.get(node.path);
-      const start = still ? node.p : known || MOUTH;
-      A.position.set(node.p, i * 3);
-      A.aFrom.set(start, i * 3);
-      A.aVia.set(known || still ? [(start[0] + node.p[0]) / 2, (start[1] + node.p[1]) / 2, (start[2] + node.p[2]) / 2] : node.raw || node.region !== "body" || node.part === "head" ? MOUTH : THROAT, i * 3);
+      const prev = was.get(node.path), to = node.p;
+      const halfway = (a) => [(a[0] + to[0]) / 2, (a[1] + to[1]) / 2, (a[2] + to[2]) / 2];
+      const swallow = () => (node.raw || node.region !== "body" || node.part === "head" ? MOUTH : THROAT);
+      let from = to, via = to, delay = time - duration, dur = duration;
+      if (still) {
+        // there already
+      } else if (!prev) {
+        from = MOUTH;
+        via = swallow();
+        delay = time + (fresh++ / Math.max(1, freshTotal)) * spread;
+      } else if (prev.to.every((x, k) => Math.abs(x - to[k]) < 1e-5)) {
+        ({ from, via, delay, dur } = prev); // same place: waiting or travelling, it carries on untouched
+      } else if (prev.delay > time) {
+        ({ from, delay, dur } = prev); // not set out yet: only the destination changes
+        via = from.every((x, k) => Math.abs(x - MOUTH[k]) < 1e-5) ? swallow() : halfway(from);
+      } else {
+        from = prev.at;
+        delay = time;
+        const done = progress(time, prev.delay, prev.dur);
+        if (done < 1) { // under way: the rest of its curve, bent to the new place, without stopping first
+          via = [0, 1, 2].map((k) => prev.via[k] + (to[k] - prev.via[k]) * done);
+          dur = -duration;
+        } else via = halfway(from);
+      }
+      A.position.set(to, i * 3);
+      A.aFrom.set(from, i * 3);
+      A.aVia.set(via, i * 3);
+      A.aDelay[i] = delay;
+      A.aDur[i] = dur;
+      if (!still) end = Math.max(end, delay + Math.abs(dur));
       A.aNormal.set(node.n, i * 3);
-      A.aDelay[i] = known || still ? 0 : (fresh++ / Math.max(1, freshTotal)) * 1.8;
       // importance as subtle steps: the top ranks are larger and brighter
       const q = i / next.length;
       const [grow, fade] = q < 0.02 ? [1.45, 0] : q < 0.12 ? [1.22, 0.04] : q < 0.5 ? [1, 0.12] : [0.86, 0.22];
@@ -460,9 +496,9 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     nodes.geometry.setDrawRange(0, list.length);
     for (const attr of Object.values(nodes.geometry.attributes)) attr.needsUpdate = true;
     paint();
-    dataStart = now;
-    dataEnd = still ? 0 : 3.5;
-    U.uTime.value = still ? 99 : 0;
+    dataEnd = end > time ? end + 0.1 : 0;
+    U.uTime.value = time;
+    last = 0; // the time this took is not a slow frame
 
     if (selected && !byPath.has(selected)) selected = null;
     if (hovered && !byPath.has(hovered)) hovered = null;
@@ -592,12 +628,12 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
       pace += (Math.min(200, ms - last) - pace) * 0.05;
       slow = pace > 45;
     }
-    const now = performance.now() / 1000, dt = last ? Math.min(0.05, (ms - last) / 1000) : 1 / 60;
+    const dt = last ? Math.min(0.05, (ms - last) / 1000) : 1 / 60;
     last = ms;
     let busy = false;
     if (dataEnd) {
-      U.uTime.value = now - dataStart;
-      if (U.uTime.value > dataEnd) { U.uTime.value = 99; dataEnd = 0; }
+      U.uTime.value = clock();
+      if (U.uTime.value > dataEnd) dataEnd = 0;
       busy = true;
       moved = true;
     }
