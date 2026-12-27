@@ -1,5 +1,5 @@
 // Shared state, HTTP and settings. Features subscribe with on() and never import each other in a cycle.
-export const store = { state: { vault: "", notes: [], raw: [], jobs: [], ai: { provider: null } }, byPath: new Map(), body: null };
+export const store = { state: { vault: "", notes: [], raw: [], jobs: [], ai: { provider: null }, access: { sections: {}, others: true }, tracker: null }, byPath: new Map(), body: null };
 
 const listeners = {};
 export const on = (name, fn) => (listeners[name] ||= []).push(fn);

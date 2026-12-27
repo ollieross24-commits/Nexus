@@ -119,6 +119,25 @@ details > summary .count { margin-left: 8px; }
 .raw .state.running { color: var(--text); }
 .raw .acts { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .hint { color: var(--sec); padding: 16px 4px; }
+#side-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 4px 12px 4px 16px; border-top: 1px solid var(--line); flex: none; font-size: 12px; }
+#side-foot .link { color: var(--muted); text-decoration: none; }
+#side-foot .link:hover { color: var(--text); text-decoration: underline; }
+#rec-btn { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+#rec-btn .dot { background: var(--accent); }
+.activity { display: grid; align-content: start; justify-items: stretch; gap: 16px; padding: 12px; overflow: auto; min-height: 0; }
+.activity .stack { justify-items: stretch; }
+.activity .hint { padding: 0 4px; }
+.activity textarea { width: 100%; resize: vertical; min-height: 88px; padding: 8px 12px; }
+.switch, .check { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.switch { justify-content: space-between; }
+.switch input { appearance: none; width: 32px; height: 20px; border-radius: 10px; border: 1px solid var(--muted); position: relative; cursor: pointer; flex: none; }
+.switch input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform .15s var(--ease); }
+.switch input:checked { background: var(--accent); border-color: var(--accent); }
+.switch input:checked::before { background: var(--on-accent); transform: translateX(12px); }
+.notice { padding: 12px; border: 1px solid var(--accent); border-radius: 12px; }
+.checks { max-height: min(320px, 40vh); overflow: auto; padding: 2px; }
+.check span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.check input { accent-color: var(--accent); flex: none; }
 #jobs { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 8px 16px; border-top: 1px solid var(--line); }
 
 #stage { grid-area: 1 / 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; }

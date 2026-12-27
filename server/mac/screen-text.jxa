@@ -1,0 +1,37 @@
+// Reads the text in one window with Apple's Vision and prints { text }.
+// osascript -l JavaScript screen-text.jxa <windowId> <empty private folder>
+ObjC.import("Foundation");
+ObjC.import("Vision");
+ObjC.bindFunction("rmdir", ["int", ["char *"]]);
+
+function run(argv) {
+  const [id, folder] = argv;
+  if (!/^[1-9]\d{0,9}$/.test(id) || !folder) throw new Error("usage: screen-text.jxa <windowId> <folder>");
+  const picture = folder + "/window.png";
+  try {
+    const task = $.NSTask.launchedTaskWithLaunchPathArguments("/usr/sbin/screencapture", ["-x", "-o", "-l" + id, picture]);
+    task.waitUntilExit;
+    if (!$.NSFileManager.defaultManager.fileExistsAtPath(picture)) throw new Error("no picture");
+
+    const request = $.VNRecognizeTextRequest.alloc.init;
+    request.recognitionLevel = 0; // accurate
+    try {
+      request.automaticallyDetectsLanguage = true;
+    } catch (error) {
+      // before macOS 13
+    }
+    const handler = $.VNImageRequestHandler.alloc.initWithURLOptions($.NSURL.fileURLWithPath(picture), $({}));
+    if (!handler.performRequestsError($([request]), null)) throw new Error("Vision failed");
+
+    const lines = [];
+    const results = request.results;
+    for (let i = 0; i < results.count; i++) {
+      const best = results.objectAtIndex(i).topCandidates(1);
+      if (best.count) lines.push(ObjC.unwrap(best.objectAtIndex(0).string));
+    }
+    return JSON.stringify({ text: lines.join("\n") });
+  } finally {
+    $.NSFileManager.defaultManager.removeItemAtPathError(picture, null);
+    $.rmdir(folder); // only succeeds on an empty folder
+  }
+}

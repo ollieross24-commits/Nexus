@@ -8,6 +8,8 @@ import { parseArgs } from "node:util";
 import { createVault } from "./vault.js";
 import { createApp } from "./app.js";
 import { createAI } from "./ai.js";
+import { createAccess } from "./access.js";
+import { createTracker } from "./tracker.js";
 
 const HELP = `nexus [folder] [options]
 
@@ -59,8 +61,11 @@ if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) die(`There i
 
 const vault = createVault(folder);
 let server;
-const ai = createAI({ vault, emit: (event, data) => server.broadcast(event, data) });
-server = createApp({ vault, ai, port: first });
+const access = createAccess({ root: vault.root });
+const ai = createAI({ vault, access, emit: (event, data) => server.broadcast(event, data) });
+const tracker = createTracker({ vault, onChange: () => server.broadcast("state", {}) });
+server = createApp({ vault, ai, access, tracker, port: first });
+process.on("exit", () => tracker.close());
 
 function listen(port) {
   server.once("error", (error) => {
@@ -74,6 +79,9 @@ server.once("listening", () => {
   const url = `http://localhost:${server.address().port}`;
   console.log(`Nexus is showing ${folder}\n${url}`);
   vault.watch();
+  tracker.start();
+  const { on, supported } = tracker.state();
+  if (on && supported) console.log("The activity log is on, so this computer is being recorded. Stop it in Nexus or in the menu bar.");
   if (!values.open) return;
   const [command, ...rest] =
     process.platform === "darwin" ? ["open"] : process.platform === "win32" ? ["cmd", "/c", "start", ""] : ["xdg-open"];
@@ -81,8 +89,10 @@ server.once("listening", () => {
 });
 listen(first);
 
-for (const signal of ["SIGINT", "SIGTERM"]) {
+// SIGHUP: a closed terminal would otherwise lose the unwritten lines
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.once(signal, () => {
+    tracker.close();
     ai.cancel();
     vault.close();
     server.close(() => process.exit(0));

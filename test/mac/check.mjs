@@ -1,0 +1,95 @@
+// Runs the real Mac helpers. macOS only: node test/mac/check.mjs
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn, execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+if (process.platform !== "darwin") {
+  console.log("SKIPPED: this check needs macOS.");
+  process.exit(0);
+}
+
+const mac = fileURLToPath(new URL("../../server/mac/", import.meta.url));
+const osascript = ["/usr/bin/osascript", ["-l", "JavaScript"]];
+const temp = process.env.RUNNER_TEMP ?? os.tmpdir();
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+async function until(what, find, seconds = 40) {
+  for (let i = 0; i < seconds * 4; i++) {
+    const found = find();
+    if (found) return found;
+    await wait(250);
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
+const work = fs.mkdtempSync(path.join(temp, "nexus-check-"));
+const note = path.join(work, "known.txt");
+fs.writeFileSync(note, "\n\n   ORANGE PELICAN SEVENTEEN\n");
+
+const watcher = spawn(osascript[0], [...osascript[1], path.join(mac, "watch.jxa")], { stdio: ["ignore", "pipe", "inherit"] });
+let output = "";
+watcher.stdout.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+const samples = () => output.split("\n").slice(0, -1).map((line) => JSON.parse(line));
+
+try {
+  execFileSync("open", ["-a", "TextEdit", note]);
+  const front = await until("a TextEdit sample", () => samples().findLast((s) => s.app === "TextEdit" && s.windowId));
+  console.log("sample:", JSON.stringify(front));
+  assert.equal(front.bundle, "com.apple.TextEdit");
+  for (const key of ["pid", "windowId"]) assert.ok(Number.isInteger(front[key]), key);
+  for (const key of ["private", "locked", "permission"]) assert.equal(typeof front[key], "boolean", key);
+  assert.equal(typeof front.idle, "number");
+  assert.equal(front.url, null);
+  assert.equal(watcher.exitCode, null, "the watcher is still running");
+
+  execFileSync("screencapture", ["-x", path.join(temp, "nexus-mac.png")]);
+  console.log(`screenshot: ${path.join(temp, "nexus-mac.png")}`);
+
+  const read = (id) => {
+    const folder = fs.mkdtempSync(path.join(temp, "nexus-screen-"));
+    try {
+      return execFileSync(osascript[0], [...osascript[1], path.join(mac, "screen-text.jxa"), String(id), folder], { encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "pipe"] });
+    } finally {
+      assert.ok(!fs.existsSync(folder), "the picture and its folder are gone");
+    }
+  };
+  assert.throws(() => read(999999999), "a window that does not exist fails");
+  if (front.permission) {
+    assert.match(front.title ?? "", /known/);
+    const { text } = JSON.parse(read(front.windowId));
+    console.log("read:", JSON.stringify(text));
+    assert.match(text, /PELICAN/i);
+  } else console.log("SKIPPED: no Screen Recording permission, so window titles and screen text were not checked.");
+} finally {
+  watcher.kill("SIGKILL");
+  try {
+    execFileSync("pkill", ["-x", "TextEdit"]);
+  } catch {}
+}
+
+// The watcher must notice that the process that started it has died.
+const script = `const c = require("node:child_process").spawn(${JSON.stringify(osascript[0])}, ${JSON.stringify([...osascript[1], path.join(mac, "watch.jxa")])}, { stdio: "ignore" }); console.log(c.pid); setInterval(() => {}, 1000);`;
+const parent = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "inherit"] });
+let printed = "";
+parent.stdout.on("data", (chunk) => (printed += chunk));
+const pid = Number(await until("the helper to start", () => printed.includes("\n") && printed.trim()));
+const alive = () => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+try {
+  await wait(3000);
+  assert.ok(alive(), "the helper is running while its parent is");
+  parent.kill("SIGKILL");
+  await until("the helper to exit with its parent", () => !alive(), 15);
+} finally {
+  parent.kill("SIGKILL");
+  if (alive()) process.kill(pid, "SIGKILL");
+  fs.rmSync(work, { recursive: true, force: true });
+}
+console.log("Mac helpers are fine.");

@@ -4,6 +4,7 @@ import { $, h, iconBtn, menu, ask, dialog, toast, fail } from "./ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { runJobs } from "./stomach.js";
 import { folders } from "./sidebar.js";
+import { allowsPath, inLog, explain } from "./access.js";
 
 // One session per open note, so a save that finishes late still writes to the right file.
 let s = null;
@@ -133,6 +134,8 @@ async function move() {
 }
 async function ai(rewrite) {
   const path = s.note.path;
+  if (inLog(path)) return explain("Not for the Activity log", "AI does not sort or rewrite the Activity log. Access only decides whether it can read it when you ask a question.");
+  if (!allowsPath(path)) return explain("AI cannot read this note", "Its section is turned off under AI access, so it is never sent.");
   if (await flush()) runJobs("/api/organize", { paths: [path], rewrite });
 }
 async function remove() {
