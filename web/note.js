@@ -286,6 +286,8 @@ async function sync() {
 }
 
 export function initNote() {
+  // The Mac app awaits this before it quits, reloads or changes folder.
+  window.nexusSave = () => flush();
   const follow = () => { if (s) s.chain = s.chain.then(async () => { await sync(); return true; }); };
   on("state", follow);
   on("jobs", follow);

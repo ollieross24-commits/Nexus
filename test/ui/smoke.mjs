@@ -138,6 +138,14 @@ await flow("edit and autosave reaches disk", async () => {
   await until("Saved", async () => (await page.textContent("#note .saved")) === "Saved");
 });
 
+await flow("the Mac app's save writes what was just typed, before autosave would", async () => {
+  await page.click('#note [data-f="edit"]'); // Done: edit() below starts from the reading view
+  await edit("Weekly rhythm.md");
+  await page.keyboard.type(" quokka");
+  assert.equal(await page.evaluate(() => window.nexusSave()), true);
+  assert.ok(read("Weekly rhythm.md").includes("quokka"), "not on disk when nexusSave resolved");
+});
+
 await flow("external change conflicts, Keep mine wins", async () => {
   await edit("Tools I keep.md");
   expect409 = true;

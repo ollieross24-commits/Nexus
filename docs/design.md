@@ -31,9 +31,14 @@ Haiku gets one line per note and picks up to 20. The 5 best notes matching any m
 | `server/ai.js` | Claude calls, the job queue and questions |
 | `web/index.html`, `web/styles.css`, `web/app.js` (plus small modules) | Interface |
 | `web/body.js` | three.js body |
+| `mac/` | The Mac app and its installer |
 | `web/assets/body.bin` | Skin points, baked by `scripts/build-body.py` from a CC0 mesh |
 
 No build step. The browser loads ES modules, and an import map points `three`, `marked` and `dompurify` at `/vendor/...`, which the server maps to an explicit list of files in `node_modules`.
+
+## Mac app
+
+`mac/main.swift` is one window on a WKWebView. It runs the bundled Node on `server/index.js` with `NEXUS_PARENT=stdin`, so the server stops when the app does, and calls `window.nexusSave()` before quit, reload or a change of folder. `mac/build.sh` makes `dist/Nexus.dmg` and `mac/check.sh` installs and runs it.
 
 ## Vault layout
 
