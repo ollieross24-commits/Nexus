@@ -17,11 +17,21 @@ Your markdown files as a human body. It is open source and runs on your own comp
 
 You need macOS 13.5 or newer. Node is included.
 
-1. Download [Nexus.dmg](https://github.com/ollieross24-commits/nexus/releases/latest/download/Nexus.dmg) and open it.
-2. Drag Nexus to Applications.
-3. Open Nexus from Applications.
+Nexus is not registered with Apple yet, so macOS blocks the copy you download in a browser. It says that Nexus is damaged, or that it could not verify it. The way around that is to install from Terminal. Open **Terminal**, paste these lines and press Return:
 
-Nexus is not notarized by Apple, so the first time macOS says it could not verify that Nexus is free of malware. Click **Done**, not Move to Trash. Open **System Settings**, choose **Privacy & Security**, scroll down to Security and click **Open Anyway** (the button stays for about an hour). Confirm with your password. After that Nexus opens normally.
+```
+curl -fL -o /tmp/Nexus.dmg https://github.com/ollieross24-commits/nexus/releases/latest/download/Nexus.dmg &&
+hdiutil attach /tmp/Nexus.dmg -nobrowse -readonly -mountpoint /tmp/nexus-disk &&
+rm -rf /Applications/Nexus.app &&
+ditto /tmp/nexus-disk/Nexus.app /Applications/Nexus.app
+hdiutil detach /tmp/nexus-disk
+```
+
+Then open Nexus from Applications. The same lines update Nexus later. Quit it first. Your notes are not touched.
+
+macOS only checks apps that a browser marked as downloaded. Terminal does not add that mark, so this skips Apple's check. Do it only if you trust this project. You can also read the code and [build the app yourself](mac/build.sh).
+
+If you already have [Nexus.dmg](https://github.com/ollieross24-commits/nexus/releases/latest/download/Nexus.dmg) from a browser and macOS says it could not verify Nexus, click **Done**. Then open **System Settings**, choose **Privacy & Security**, scroll down to Security and click **Open Anyway**. If it says Nexus is damaged, use the Terminal lines.
 
 ### Run from source
 

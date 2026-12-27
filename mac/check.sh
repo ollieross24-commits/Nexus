@@ -43,6 +43,7 @@ cleanup() {
   pkill -9 -x Nexus 2>/dev/null || true
   pkill -9 -f "$server" 2>/dev/null || true
   hdiutil detach "$tmp/mount" -quiet 2>/dev/null || true
+  hdiutil detach /tmp/nexus-disk -quiet 2>/dev/null || true
   rm -rf "$installed" "$tmp"
   if [ -n "$saved" ]; then defaults write $id folder "$saved"; else defaults delete $id folder 2>/dev/null || true; fi
 }
@@ -53,10 +54,16 @@ printf '# Installer check\n\nOne note.\n' > "$tmp/check-vault/Installer check.md
 
 hdiutil attach dist/Nexus.dmg -nobrowse -readonly -mountpoint "$tmp/mount" -quiet || fail "the dmg did not mount"
 [ -L "$tmp/mount/Applications" ] || fail "the dmg has no Applications link"
-ditto "$tmp/mount/Nexus.app" "$installed" || fail "could not copy the app to /Applications"
 hdiutil detach "$tmp/mount" -quiet || fail "the dmg did not unmount"
+
+# Install with the lines from the README, so they are known to work. Only the address is swapped for this build.
+sed -n '/^curl .*Nexus\.dmg/,/^```/p' README.md | sed -e '/^```/d' -e "s|https://[^ ]*|file://$PWD/dist/Nexus.dmg|" > "$tmp/install.sh"
+grep -q '^ditto' "$tmp/install.sh" || fail "the README has no install lines"
+bash -e "$tmp/install.sh" || fail "the install lines in the README do not work"
+[ -d "$installed" ] || fail "the install lines in the README did not install the app"
+xattr -r "$installed" | grep -q com.apple.quarantine && fail "the installed app is marked as downloaded, so macOS would block it"
 codesign --verify --deep --strict "$installed" || fail "the installed app has a broken signature"
-ok "installed from the dmg"
+ok "installed with the lines from the README"
 
 for binary in "$installed/Contents/MacOS/Nexus" "$installed/Contents/Resources/node"; do
   archs=$(lipo -archs "$binary")
