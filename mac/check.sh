@@ -75,7 +75,12 @@ ok "server answers on port $port with the note"
 sleep 8
 wait_for 15 connected || fail "no page is connected to the server, so the window did not load it"
 ok "the page in the window is connected"
-screencapture -x dist/screenshot.png || echo "warning: could not take a screenshot"
+screencapture -x dist/screenshot.png || fail "could not take a screenshot"
+swift mac/read-screen.swift dist/screenshot.png > "$tmp/screen.txt" || fail "could not read the screenshot"
+sed 's/^/  on screen: /' "$tmp/screen.txt"
+grep -q 'Installer check' "$tmp/screen.txt" || fail "the window does not show the note"
+grep -q 'Abdomen' "$tmp/screen.txt" || fail "the window does not show the body"
+ok "the window shows the note and the body"
 
 osascript -e "tell application id \"$id\" to quit" || fail "could not ask the app to quit"
 wait_for 15 app_gone || fail "the app did not quit"
