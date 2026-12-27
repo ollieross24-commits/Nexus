@@ -1,0 +1,131 @@
+// Prints one JSON line about the front window every 5 seconds, and shows the menu bar item.
+// Run by server/tracker.js: /usr/bin/osascript -l JavaScript watch.jxa
+ObjC.import("Cocoa");
+ObjC.bindFunction("getppid", ["int", []]);
+ObjC.bindFunction("CFRelease", ["void", ["void *"]]);
+ObjC.bindFunction("CGWindowListCopyWindowInfo", ["void *", ["uint32", "uint32"]]);
+ObjC.bindFunction("CGSessionCopyCurrentDictionary", ["void *", []]);
+ObjC.bindFunction("CGEventSourceSecondsSinceLastEventType", ["double", ["int", "uint32"]]);
+ObjC.bindFunction("CGPreflightScreenCaptureAccess", ["bool", []]);
+ObjC.bindFunction("CGRequestScreenCaptureAccess", ["bool", []]);
+
+const SAFARI = /^com\.apple\.Safari/;
+const CHROMIUM = /^(com\.google\.Chrome|org\.chromium\.Chromium|com\.microsoft\.edgemac|com\.brave\.Browser|company\.thebrowser\.Browser|com\.vivaldi\.Vivaldi|com\.operasoftware\.Opera)/;
+
+const emit = (data) =>
+  $.NSFileHandle.fileHandleWithStandardOutput.writeData($(JSON.stringify(data) + "\n").dataUsingEncoding($.NSUTF8StringEncoding));
+
+// Copy functions hand over ownership: release, or the process grows with every sample.
+function take(ref) {
+  const value = ObjC.deepUnwrap(ObjC.castRefToObject(ref));
+  $.CFRelease(ref);
+  return value;
+}
+
+function frontWindow(pid) {
+  // on screen only, no desktop elements; the list is front to back
+  return (take($.CGWindowListCopyWindowInfo(1 | 16, 0)) || []).find((w) => {
+    const size = w.kCGWindowBounds || {};
+    return w.kCGWindowOwnerPID === pid && w.kCGWindowLayer === 0 && w.kCGWindowAlpha > 0 && size.Width > 50 && size.Height > 50;
+  });
+}
+
+// Only ever the app that is in front and running, so nothing gets launched.
+function tab(bundle, windowTitle) {
+  const out = { url: null, title: null, private: false };
+  try {
+    const browser = Application(bundle);
+    if (!browser.running()) return out;
+    const win = browser.windows[0];
+    const safari = SAFARI.test(bundle);
+    if (!safari) {
+      // without knowing whether the window is private, its address stays unread
+      let mode;
+      try {
+        mode = win.mode();
+      } catch (error) {
+        mode = win.incognito() ? "incognito" : "normal"; // Arc
+      }
+      if (mode === "incognito") return { url: null, title: null, private: true };
+    }
+    const current = safari ? win.currentTab : win.activeTab;
+    const title = safari ? current.name() : current.title();
+    const url = current.url();
+    // the scripted window must be the one that is on screen
+    if (windowTitle && title && !windowTitle.includes(title) && !title.includes(windowTitle)) return out;
+    out.title = title;
+    out.url = url;
+  } catch (error) {
+    // Automation was refused, or this window has no tab: the address stays unknown
+  }
+  return out;
+}
+
+function sample() {
+  const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+  if (app.isNil()) return;
+  const pid = app.processIdentifier;
+  const session = $.CGSessionCopyCurrentDictionary();
+  const data = {
+    app: ObjC.unwrap(app.localizedName) || "",
+    bundle: ObjC.unwrap(app.bundleIdentifier) || "",
+    pid: pid,
+    windowId: null,
+    title: null,
+    url: null,
+    private: false,
+    idle: Math.round($.CGEventSourceSecondsSinceLastEventType(0, 0xffffffff)),
+    locked: !!(take(session) || {}).CGSSessionScreenIsLocked,
+    permission: $.CGPreflightScreenCaptureAccess(),
+  };
+  if (!data.locked && data.idle <= 120) {
+    const win = frontWindow(pid);
+    if (win) {
+      data.windowId = win.kCGWindowNumber;
+      data.title = win.kCGWindowName || null;
+    }
+    if (SAFARI.test(data.bundle) || CHROMIUM.test(data.bundle)) {
+      const found = tab(data.bundle, data.title);
+      data.url = found.url;
+      data.private = found.private;
+      if (found.title) data.title = found.title;
+    }
+  }
+  emit(data);
+}
+
+function run() {
+  const parent = $.getppid();
+  const app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+
+  ObjC.registerSubclass({
+    name: "NexusTarget",
+    methods: { "stop:": { types: ["void", ["id"]], implementation: () => emit({ command: "stop" }) } },
+  });
+  const target = $.NexusTarget.alloc.init;
+  const item = $.NSStatusBar.systemStatusBar.statusItemWithLength(-1); // variable length
+  item.button.title = "Nexus is recording";
+  const menu = $.NSMenu.alloc.init;
+  const stop = $.NSMenuItem.alloc.initWithTitleActionKeyEquivalent("Stop recording", "stop:", "");
+  stop.target = target;
+  menu.addItem(stop);
+  item.menu = menu;
+  app.finishLaunching;
+
+  if (!$.CGPreflightScreenCaptureAccess()) $.CGRequestScreenCaptureAccess();
+
+  let next = 0;
+  while ($.getppid() === parent) {
+    // Running the event loop is what keeps the menu alive and frontmostApplication current.
+    const event = app.nextEventMatchingMaskUntilDateInModeDequeue(0xffffffff, $.NSDate.dateWithTimeIntervalSinceNow(0.25), $.NSDefaultRunLoopMode, true);
+    if (!event.isNil()) app.sendEvent(event);
+    if (Date.now() < next) continue;
+    next = Date.now() + 5000;
+    try {
+      sample();
+    } catch (error) {
+      // one bad sample must not end the recording
+    }
+  }
+}

@@ -6,6 +6,7 @@ import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { autoImportance, byRank, regionOf } from "../shared/anatomy.js";
 import { parseNote, editNote, findLinks, countWords, excerptOf } from "./markdown.js";
+import { LOG_FOLDER } from "./access.js";
 
 export const fail = (status, message) => Object.assign(new Error(message), { status });
 const { posix } = path;
@@ -457,11 +458,12 @@ export function createVault(rootDir) {
   }
 
   /** Every word must match, unless `any`: then one is enough and notes matching more words rank higher. */
-  function search(query, { any = false } = {}) {
+  function search(query, { any = false, only } = {}) {
     const terms = String(query).toLowerCase().split(/\s+/).filter(Boolean).slice(0, any ? 30 : 10);
     if (!terms.length) return [];
     const hits = [];
     for (const note of notes.values()) {
+      if (only && !only(note.path)) continue; // before the cut at 100
       const title = note.title.toLowerCase();
       const where = note.path.toLowerCase();
       const tags = note.tags.join(" ").toLowerCase();
@@ -485,6 +487,60 @@ export function createVault(rootDir) {
       .sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : 1))
       .slice(0, 100)
       .map(({ path: p, snippet }) => ({ path: p, snippet }));
+  }
+
+  // ---------- activity log
+
+  /** True when nothing along the path is a symlink, so it cannot lead anywhere else. */
+  const plain = (rel) => rel.split("/").every((_, i, parts) =>
+    !fs.lstatSync(abs(parts.slice(0, i + 1).join("/")), { throwIfNoEntry: false })?.isSymbolicLink());
+
+  const inFolder = (rel, folder) => String(rel).normalize().toLowerCase().startsWith(`${folder.toLowerCase()}/`);
+
+  /** Appends without keeping history, so that erasing the log really erases it. */
+  function appendLog(rel, header, text) {
+    const full = safe(rel);
+    // a link inside the vault could put the log in a folder that AI may read
+    if (!rel.startsWith(`${LOG_FOLDER}/`) || !plain(rel)) throw fail(400, "That path is not allowed.");
+    const parts = rel.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      // one level at a time: a vault folder that has vanished must not be made again
+      try {
+        fs.mkdirSync(abs(parts.slice(0, i).join("/")), { mode: 0o700 });
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+    for (const [file, data] of [[abs(`${LOG_FOLDER}/.gitignore`), "*\n"], [full, header]]) {
+      try {
+        fs.writeFileSync(file, data, { flag: "wx", mode: 0o600 });
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+    fs.appendFileSync(full, text);
+    scan();
+  }
+
+  /** Removes the activity log for good, with its copies in the trash and the history. */
+  function erase(folder) {
+    if (folder !== LOG_FOLDER) throw fail(400, "Only the activity log can be erased.");
+    // rmSync removes a symlink itself and never what it points to
+    const remove = (rel) => fs.rmSync(abs(rel), { recursive: true, force: true });
+    remove(folder);
+    if (plain(".nexus/history")) remove(`.nexus/history/${folder}`);
+    if (plain(".nexus/trash") && fs.existsSync(abs(".nexus/trash"))) {
+      for (const id of fs.readdirSync(abs(".nexus/trash"))) {
+        let meta;
+        try {
+          meta = JSON.parse(fs.readFileSync(abs(`.nexus/trash/${id}/meta.json`), "utf8"));
+        } catch {
+          continue;
+        }
+        if (inFolder(meta?.path, folder)) remove(`.nexus/trash/${id}`);
+      }
+    }
+    scan();
   }
 
   // ---------- watching
@@ -526,12 +582,12 @@ export function createVault(rootDir) {
   return {
     root,
     name: path.basename(root),
-    scan, watch, close, safe, get, create, patch, save, update, addRaw, tempFile, trash, restore, search,
+    scan, watch, close, safe, get, create, patch, save, update, addRaw, tempFile, trash, restore, search, appendLog, erase,
     onChange: (listener) => listeners.add(listener),
     state: () => ({ notes: [...derive().notes.values()], raw: derive().raw }),
     // For asking: the last scan's text and the same link rules the graph uses, without rescanning per note.
     body: (rel) => parseNote(notes.get(rel).text).body,
-    resolver: () => buildResolver(notes.keys()),
+    resolver: (filter) => buildResolver(filter ? [...notes.keys()].filter((p) => filter(p)) : notes.keys()),
     note: (rel) => derive().notes.get(rel),
     raw: (rel) => need(raws, rel, "raw"),
   };

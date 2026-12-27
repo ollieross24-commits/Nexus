@@ -21,11 +21,36 @@ Digesting reads a raw item, writes a new note from it, then names, sorts and tag
 
 Haiku gets one line per note and picks up to 20. The 5 best notes matching any meaningful word of the question are added. Sonnet reads the chosen notes, up to 400,000 characters of whole notes, and answers only from them, citing with wikilinks. The sources are the links that resolve to a note; other bracket links become plain text. `partial` says that something was left out for size.
 
+## AI access
+
+AI reads only the sections the user allows. A section is a top-level folder, `""` for notes in no folder, or `raw` for the stomach.
+
+- Stored in `.nexus/access.json` as `{ sections: { [name]: boolean }, others: boolean }`. `others` covers folders not listed, so also new and renamed ones. Names compare in lower case and NFC.
+- Without the file: everything is allowed except `Activity log`. An unreadable file blocks everything until it is saved again.
+- The server enforces it, in `server/ai.js`. A blocked note is never sent, and neither is its title, folder or tag. It is checked when a job is queued, again when it runs, and again just before a note is read for an answer.
+- AI never files a note into a blocked section, and never sorts, rewrites or files into `Activity log`.
+- It limits Nexus only. Notes are ordinary files, so other programs can still open them.
+
+## Activity log
+
+An optional log of what the user does on this computer, for themselves. macOS only for now.
+
+- **Off until turned on**, in a dialog that says what is recorded and where it goes. The setting lives in `~/.nexus/tracker.json`, keyed by vault folder, so a synced vault never starts recording on another computer.
+- **Visible.** While it records there is an item in the Mac menu bar with Stop recording, and a marker in the Nexus sidebar.
+- **What:** the front app, its window title, the page address without query or fragment, and searches. With `screenText` on, also the text in the front window, read on this computer with Apple's Vision; addresses in it are cut the same way. The picture is deleted at once.
+- **Never:** keystrokes, the clipboard, sound, private browser windows, password managers, or anything on the user's ignore list. When a browser cannot say whether a window is private, only its name is logged. Safari never says, so its pages, private ones included, are recorded only with `safariPages` on. A window is checked before the picture is taken and again before its text is kept.
+- **Where:** `Activity log/2026-12-27.md` and `Activity log/Screen text/2026-12-27.md`, ordinary notes with `importance: 0`. The folder gets a `.gitignore` holding `*`.
+- Nothing is sent anywhere. AI can read the log only after the user allows that section.
+
+`server/tracker.js` owns the settings, the ignore rules and the writing. `server/mac/watch.jxa` runs for as long as recording is on, prints one JSON line per sample and shows the menu bar item. `server/mac/screen-text.jxa` reads one window and exits. Both run with macOS's own `osascript`, so there is nothing to compile.
+
 ## Parts
 
 | Path | Job |
 |---|---|
 | `shared/anatomy.js` | Pure functions: rank, room in each region, a body note's pass and height. Used by server and browser. |
+| `server/access.js` | Which sections AI may read |
+| `server/tracker.js`, `server/mac/` | The activity log |
 | `server/index.js` | Command line entry: `nexus [folder] [--port 4177] [--no-open] [--demo]` |
 | `server/app.js` | HTTP routes, static files, server-sent events |
 | `server/vault.js` | Scans, watches, reads and writes the folder |
@@ -68,7 +93,8 @@ Raw  = { path, kind: "link"|"pdf"|"image"|"text"|"file", name, url, size, mtime,
 Job  = { id, kind: "digest"|"sort"|"rewrite", path, status: "queued"|"running"|"done"|"failed"|"cancelled",
          step, error, note }
 
-GET    /api/state                  { vault, notes, raw, jobs, ai: { provider: "api"|"claude-cli"|null, sortModel, writeModel } }
+GET    /api/state                  { vault, notes, raw, jobs, ai: { provider: "api"|"claude-cli"|null, sortModel, writeModel },
+                                     access: { sections, others, error }, tracker: Tracker }
 GET    /api/note?path=             Note + { text, body, version }        text is the whole file, body has no frontmatter
 PUT    /api/note                   { path, text, version } -> same as GET; 409 when the file changed on disk
 POST   /api/note                   { title, folder?, body?, importance?, tags? } -> 201 same as GET
@@ -89,6 +115,12 @@ POST   /api/ask                    { question } (1 to 2,000 characters) -> newli
                                    { step: "choosing" }, { step: "reading", count }, then { answer, sources: [path], partial? }
                                    or { error }. 400, 429 (two already running) and 503 come back as plain errors.
                                    Closing the connection cancels it. Writes nothing.
+PUT    /api/access                 { sections: { [name]: boolean }, others: boolean } -> access
+PUT    /api/tracker                { on?, screenText?, safariPages?, ignore?: [string] } -> Tracker. 422 when this computer is not supported
+POST   /api/tracker/permission     {} opens the Screen Recording page of System Settings
+DELETE /api/tracker/log            {} deletes the whole log for good, also its copies in .nexus/trash and .nexus/history
+Tracker = { supported, on, screenText, safariPages, ignore: [string], permission: true|false|null, error: string|null, folder: "Activity log", today: path|null }
+       permission: macOS lets Nexus see window titles; null until the first sample
 GET    /api/events                 SSE. event "state": refetch /api/state. event "job": data is a Job
 ```
 

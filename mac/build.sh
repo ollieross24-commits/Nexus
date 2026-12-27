@@ -60,6 +60,14 @@ if [ -n "${SIGN_ID:-}" ]; then
 <plist version="1.0"><dict>
 <key>com.apple.security.cs.allow-jit</key><true/>
 <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+<key>com.apple.security.automation.apple-events</key><true/>
+</dict></plist>
+PLIST
+  # The activity log asks browsers for the address of the page in front, on the app's behalf.
+  cat > "$work/app.entitlements" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>com.apple.security.automation.apple-events</key><true/>
 </dict></plist>
 PLIST
   sign+=(--options runtime --timestamp)
@@ -68,7 +76,7 @@ else
   "${sign[@]}" "$res/node"
 fi
 while IFS= read -r -d '' addon; do "${sign[@]}" "$addon"; done < <(find "$res/app" -name '*.node' -print0)
-"${sign[@]}" "$app"
+if [ -n "${SIGN_ID:-}" ]; then "${sign[@]}" --entitlements "$work/app.entitlements" "$app"; else "${sign[@]}" "$app"; fi
 codesign --verify --deep --strict "$app"
 
 mkdir "$work/dmg"

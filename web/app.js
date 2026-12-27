@@ -1,11 +1,13 @@
 import { store, on, emit, api, pref, refresh, enc } from "./core.js";
-import { $, h, icon, ask, closeMenu, fail } from "./ui.js";
+import { $, h, icon, ask, closeMenu, toast, fail } from "./ui.js";
 import { initSidebar, setFilter, clearFilter, setMode, render as renderSidebar } from "./sidebar.js";
 import { initStomach, digestAll, runJobs, render as renderStomach } from "./stomach.js";
 import { initNote, show, closeWide } from "./note.js";
 import { openPalette } from "./palette.js";
 import { initAsk, openAsk, askOpen } from "./ask.js";
 import { initCallouts } from "./callouts.js";
+import { openAccess, accessSummary, allowsPath, inLog } from "./access.js";
+import { initActivity } from "./activity.js";
 
 for (const el of document.querySelectorAll("[data-icon]")) el.prepend(icon(el.dataset.icon));
 const narrow = matchMedia("(max-width: 899px)");
@@ -35,6 +37,15 @@ function go(where) {
   if (where === "stomach") setMode("stomach");
   if (where === "files") setMode("notes");
   if (where === "body" && (store.openPath || askOpen())) emit("close");
+}
+
+// Phones hide the tab row, so this is also how the Activity tab is reached there.
+function openActivity() {
+  if (narrow.matches) {
+    if (store.openPath || askOpen()) emit("close");
+    go("files");
+  }
+  setMode("activity");
 }
 
 /* Routing: the hash holds the open note, so reload returns to it and Back works. */
@@ -114,7 +125,10 @@ let dataKey = "";
 function drawBody() {
   const { notes, raw } = store.state;
   $("#vault").textContent = store.state.vault || "Nexus";
-  document.title = store.state.vault ? `${store.state.vault} · Nexus` : "Nexus";
+  const recording = !!store.state.tracker?.on;
+  document.title = (recording ? "Recording · " : "") + (store.state.vault ? `${store.state.vault} · Nexus` : "Nexus");
+  $("#rec-btn").hidden = !recording;
+  $("#access-btn").textContent = accessSummary();
   const isEmpty = !notes.length && !raw.length;
   $("#empty").hidden = !isEmpty;
   $("#stage").classList.toggle("is-empty", isEmpty);
@@ -193,11 +207,19 @@ function toggleTurn() {
   $("#turn").setAttribute("aria-pressed", String(turning));
 }
 
+function sortAll() {
+  const paths = store.state.notes.map((n) => n.path).filter((p) => allowsPath(p) && !inLog(p));
+  if (paths.length) runJobs("/api/organize", { paths, rewrite: false });
+  else toast("AI is not allowed to read any of these notes", { label: "Change access", run: openAccess });
+}
+
 const commands = [
   { label: "New note", run: newNote },
   { label: "Ask", run: () => openAsk() },
   { label: "Digest all", run: () => { emit("show-stomach"); digestAll(); } },
-  { label: "Sort all notes with AI", run: () => runJobs("/api/organize", { paths: store.state.notes.map((n) => n.path), rewrite: false }) },
+  { label: "Sort all notes with AI", run: sortAll },
+  { label: "Choose what AI can read", run: openAccess },
+  { label: "Activity", run: openActivity },
   { label: "Toggle theme", run: toggleTheme },
   { label: "View head", run: () => view("head") },
   { label: "View whole body", run: () => view("body") },
@@ -234,6 +256,8 @@ $("#empty-raw").addEventListener("click", () => { emit("show-stomach"); $("#file
 $("#commands").addEventListener("click", palette);
 $("#ask").addEventListener("click", () => openAsk());
 $("#theme").addEventListener("click", toggleTheme);
+$("#access-btn").addEventListener("click", openAccess);
+$("#rec-btn").addEventListener("click", openActivity);
 $("#turn").addEventListener("click", toggleTurn);
 for (const b of document.querySelectorAll("[data-cam]")) b.addEventListener("click", () => store.body?.view(b.dataset.cam));
 for (const b of $("#bar").children) b.addEventListener("click", () => go(b.dataset.go));
@@ -243,6 +267,7 @@ initSidebar();
 initStomach();
 initNote();
 initAsk();
+initActivity();
 on("state", () => { drawBody(); drawJobs(); });
 go("body");
 refresh().then(() => show(hashPath())).catch(() => emit("down", true));
