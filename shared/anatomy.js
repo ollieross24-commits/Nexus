@@ -35,5 +35,8 @@ export function skin(bodyCount) {
 export function hashUnit(string) {
   let hash = 0x811c9dc5;
   for (let i = 0; i < string.length; i++) hash = Math.imul(hash ^ string.charCodeAt(i), 0x01000193);
-  return (hash >>> 0) / 0x100000000;
+  // Mix the bits, or names that differ only at the end land side by side.
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  return ((hash ^ (hash >>> 16)) >>> 0) / 0x100000000;
 }

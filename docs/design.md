@@ -103,7 +103,7 @@ body.dispose();
 ```
 
 `onAnchors` fires when the view changes, at most once a frame, with
-`[{ id: "brainstem"|"brain"|"neck"|"chest"|"stomach"|"arms"|"legs"|"feet", x, y, visible, count }]` in CSS pixels, so the page can draw anatomical callouts with leader lines.
+`[{ id: "brainstem"|"brain"|"neck"|"chest"|"abdomen"|"stomach"|"arms"|"legs"|"feet", x, y, visible, count }]` in CSS pixels, so the page can draw anatomical callouts with leader lines.
 
 ## Look
 
