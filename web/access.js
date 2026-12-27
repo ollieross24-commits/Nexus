@@ -60,7 +60,8 @@ export async function openAccess() {
     title: "Choose what AI can read",
     body: [
       access?.error && h("p.error", { role: "alert" }, access.error),
-      h("div.checks", { role: "group", "aria-label": "Sections" }, rows.map((r) => r.el), others.el),
+      h("div.checks", { role: "group", "aria-label": "Sections" }, rows.map((r) => r.el)),
+      others.el, // outside the scrolling list, so it is never hidden below the fold
       h("div.row", {},
         h("button.btn.small", { type: "button", onclick: () => all(true) }, "All"),
         h("button.btn.small", { type: "button", onclick: () => all(false) }, "None")),
