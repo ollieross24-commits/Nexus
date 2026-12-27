@@ -1,7 +1,7 @@
 name: mac
 on:
   pull_request:
-  push: { tags: ["v*"] }
+  push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
@@ -17,13 +17,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshot, path: dist/screenshot.png, if-no-files-found: ignore }
+  # A new version in package.json on main becomes a release. Nothing happens while that version is already out.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: Nexus.dmg }
-      - run: gh release create "$GITHUB_REF_NAME" Nexus.dmg --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+      - run: |
+          tag=v$(jq -r .version package.json)
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' > tags
+          grep -qxF "$tag" tags || gh release create "$tag" Nexus.dmg --target "$GITHUB_SHA" --title "Nexus ${tag#v}" --generate-notes
         env: { GH_TOKEN: "${{ github.token }}" }
