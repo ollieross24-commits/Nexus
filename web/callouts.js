@@ -1,7 +1,7 @@
 // Atlas-plate captions: a button at the canvas margin and a thin leader line to the body.
 import { h } from "./ui.js";
 
-const NAMES = { brainstem: "Brainstem", brain: "Brain", neck: "Neck", chest: "Chest", abdomen: "Abdomen", stomach: "Stomach", arms: "Arms", legs: "Legs", feet: "Feet" };
+const NAMES = { brainstem: "Brainstem", brain: "Brain", head: "Head", neck: "Neck", chest: "Chest", abdomen: "Abdomen", stomach: "Stomach", arms: "Arms", legs: "Legs", feet: "Feet" };
 const NS = "http://www.w3.org/2000/svg";
 const GAP = 28;
 
@@ -16,11 +16,9 @@ export function initCallouts(stage, layer, svg, onPick) {
     const count = h("span.count");
     const el = h("button.callout", { type: "button", onclick: () => onPick(id) }, h("i", {}, NAMES[id] || id), count);
     const line = document.createElementNS(NS, "polyline");
-    const dot = document.createElementNS(NS, "circle");
-    dot.setAttribute("r", "2");
-    svg.append(line, dot);
+    svg.append(line);
     layer.append(el);
-    it = { el, count, line, dot, x: null, y: 0, shown: false };
+    it = { el, count, line, x: null, y: 0, shown: false };
     items.set(id, it);
     return it;
   }
@@ -40,7 +38,6 @@ export function initCallouts(stage, layer, svg, onPick) {
       // Read once per text change, never per frame.
       it.el.classList.toggle("off", !show);
       it.line.classList.toggle("off", !show);
-      it.dot.classList.toggle("off", !show);
       if (!show) continue;
       it.width ||= it.el.offsetWidth;
       it.ax = a.x;
@@ -78,8 +75,6 @@ export function initCallouts(stage, layer, svg, onPick) {
       const from = left ? it.x + it.width + 8 : it.x - 8;
       const elbow = left ? Math.min(from + 24, it.ax) : Math.max(from - 24, it.ax);
       it.line.setAttribute("points", `${from},${it.y + 12} ${elbow},${it.y + 12} ${it.ax},${it.ay}`);
-      it.dot.setAttribute("cx", it.ax);
-      it.dot.setAttribute("cy", it.ay);
     }
     if (moving) frame = requestAnimationFrame(step);
   }

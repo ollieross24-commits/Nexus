@@ -79,7 +79,7 @@ screencapture -x dist/screenshot.png || fail "could not take a screenshot"
 swift mac/read-screen.swift dist/screenshot.png > "$tmp/screen.txt" || fail "could not read the screenshot"
 sed 's/^/  on screen: /' "$tmp/screen.txt"
 grep -q 'Installer check' "$tmp/screen.txt" || fail "the window does not show the note"
-grep -q 'Chest, 1' "$tmp/screen.txt" || fail "the window does not show the body"
+grep -q 'Brain, 1' "$tmp/screen.txt" || fail "the window does not show the body"
 ok "the window shows the note and the body"
 
 osascript -e "tell application id \"$id\" to quit" || fail "could not ask the app to quit"

@@ -158,11 +158,6 @@ details > summary .count { margin-left: 8px; }
 .props { display: grid; gap: 16px; margin: 16px 0 24px; padding: 16px 0; border-block: 1px solid var(--line); }
 .importance { display: grid; gap: 4px; }
 .importance input { width: 100%; accent-color: var(--accent); }
-.ticks { position: relative; height: 16px; font-size: 11px; color: var(--muted); margin: 0 8px; }
-.ticks span { position: absolute; transform: translateX(-50%); padding-top: 0; white-space: nowrap; }
-.ticks span::before { content: ""; position: absolute; left: 50%; top: -6px; height: 6px; border-left: 1px solid var(--muted); }
-.ticks .t70 { left: 70%; }
-.ticks .t90 { left: 90%; }
 output { font-size: 13px; color: var(--sec); }
 .conflict { display: grid; gap: 8px; margin-bottom: 12px; padding: 12px; border: 1px solid var(--accent); border-radius: 12px; }
 

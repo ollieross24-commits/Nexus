@@ -59,7 +59,7 @@ test("notes: create, save with 409, patch, search, trash and restore", async (t)
   assert.equal(read(history, fs.readdirSync(history)[0]), "changed elsewhere");
 
   const patched = await request("PATCH", "/api/note", { body: { path: "a.md", importance: 95 } });
-  assert.deepEqual([patched.data.region, patched.data.pinned], ["brainstem", true]);
+  assert.deepEqual([patched.data.region, patched.data.pinned], ["brain", true]);
   assert.equal((await request("GET", "/api/search?q=hello")).data[0].path, "work/Plan 2027.md");
 
   const { trash } = (await request("DELETE", "/api/note?path=a.md")).data;

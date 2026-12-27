@@ -4,6 +4,7 @@ import { $, h, iconBtn, menu, ask, dialog, toast, fail } from "./ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { runJobs } from "./stomach.js";
 import { folders } from "./sidebar.js";
+import { rankOf, regionOf } from "/shared/anatomy.js";
 
 // One session per open note, so a save that finishes late still writes to the right file.
 let s = null;
@@ -155,7 +156,14 @@ async function remove() {
   } catch (e) { fail(e); }
 }
 
-const where = (v) => `Lives in the ${v >= 90 ? "brainstem" : v >= 70 ? "brain" : "body"}`;
+const ordinal = (n) => n + (["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th");
+// Where the note sits, or would sit at another score.
+function where(n, importance = n.importance) {
+  const { notes } = store.state;
+  const rank = rankOf(notes, n.path, importance);
+  const region = { brain: "Brain", brainstem: "Brainstem", body: "Body" }[regionOf(rank, notes.length)];
+  return `${n.pinned || importance !== n.importance ? "" : "Automatic. "}${region}, ${ordinal(rank + 1)} of ${notes.length}`;
+}
 
 function properties(n) {
   const tagInput = h("input.tag-input", { placeholder: "Add tag", "aria-label": "Add tag", "data-f": "tag", autocomplete: "off" });
@@ -163,11 +171,11 @@ function properties(n) {
     const t = tagInput.value.trim().replace(/^#/, "");
     if (e.key === "Enter" && t && !n.tags.includes(t)) patch({ tags: [...n.tags, t] });
   });
-  const words = h("output", { id: "imp-words" }, `${n.pinned ? "" : "Automatic. "}${where(n.importance)}`);
+  const words = h("output", { id: "imp-words" }, where(n));
   const slider = h("input", {
     type: "range", min: 0, max: 100, step: 1, value: n.importance, "data-f": "imp",
     "aria-label": "Importance", "aria-describedby": "imp-words",
-    oninput: () => { words.textContent = where(+slider.value); num.textContent = slider.value; },
+    oninput: () => { words.textContent = where(n, +slider.value); num.textContent = slider.value; },
     onchange: () => patch({ importance: +slider.value }),
   });
   const num = h("span.count", {}, String(n.importance));
@@ -176,7 +184,6 @@ function properties(n) {
     h("div.importance", {},
       h("div.row.between", {}, h("span", {}, "Importance ", num), n.pinned && h("button.link", { "data-f": "auto", onclick: () => patch({ importance: null }) }, "Automatic")),
       slider,
-      h("div.ticks", { "aria-hidden": "true" }, h("span.t70", {}, "Brain"), h("span.t90", {}, "Brainstem")),
       words));
 }
 
@@ -278,7 +285,12 @@ async function sync() {
     const fresh = await api("GET", "/api/note?path=" + enc(x.note.path));
     if (x !== s || dirty(x)) return;
     const meta = (n) => JSON.stringify([n.version, n.title, n.tags, n.importance, n.pinned, n.links, n.backlinks]);
-    if (meta(fresh) === meta(x.note)) return;
+    if (meta(fresh) === meta(x.note)) {
+      // Other notes moving can change this one's rank without touching it.
+      const words = $("#imp-words");
+      if (words) words.textContent = where(x.note);
+      return;
+    }
     x.note = fresh;
     x.text = fresh.text;
     render();

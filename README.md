@@ -2,11 +2,11 @@
 
 Your markdown files as a human body. It is open source and runs on your own computer.
 
-![A body made of dots, with one coloured dot for every note](docs/images/body.jpg)
+![A line drawing of a body, with one coloured dot for every note](docs/images/body.jpg)
 
-- **The brainstem and brain** hold your most important notes.
-- **The body** holds everything else, filled from the neck down.
-- **The skin** gets denser as you add files.
+- **Every dot is one file.** There are no decorative dots.
+- **The brain** fills first, with your most important notes, and then **the brainstem**.
+- **The body** holds everything else, filled from the top of the head down to the feet. As you add more, it fills again from the head, finer each time.
 - **The stomach** holds raw links, PDFs, images and files until Claude reads them and turns them into tagged, sorted notes.
 
 ![The brain up close, in the light theme](docs/images/brain.jpg)
@@ -64,16 +64,18 @@ Claude Haiku names, sorts, tags and picks notes. Claude Sonnet writes. Change th
 
 ## How importance works
 
-Every note scores 0 to 100. Set it with the slider in a note, or let Nexus work it out from how many notes link to it.
+Every note scores 0 to 100. Set it with the slider in a note, or let Nexus work it out from how many notes link to it. Automatic scores stop at 89, so a note you set to 100 comes first.
 
-| Score | Place |
+The score only ranks your notes against each other. The place follows from the rank:
+
+| Rank, highest first | Place |
 |---|---|
-| 90 to 100 | Brainstem |
-| 70 to 89 | Brain |
-| 0 to 69 | Body, highest at the neck |
+| The first 40, or 12% of your notes if that is more | Brain |
+| The next 12, or 4% if that is more | Brainstem |
+| All others | Body, from the top of the head down to the feet |
 
 ## Work on it
 
 `npm test` runs the tests. There is no build step. [docs/design.md](docs/design.md) explains how the parts fit together.
 
-The skin is sampled from the MakeHuman base mesh, which is released under CC0. Nexus itself is under the [MIT license](LICENSE).
+The body's surface comes from the MakeHuman base mesh, which is released under CC0. Nexus itself is under the [MIT license](LICENSE).

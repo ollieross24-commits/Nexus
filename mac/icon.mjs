@@ -1,26 +1,18 @@
-// Draws mac/icon.png from the real skin points: node mac/icon.mjs
+// Draws mac/icon.png, a stippled head, from points on the real skin: node mac/icon.mjs
 import fs from "node:fs";
 import { chromium } from "playwright";
+import { readBody, sampleSurface, rng } from "../web/body/organs.js";
 
 const bin = fs.readFileSync(new URL("../web/assets/body.bin", import.meta.url));
+const mesh = readBody(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length));
+const { position, normal, vertex } = sampleSurface(mesh, 90_000, rng(7));
 const points = [];
-// The mesh includes the mouth cavity and eye sockets: drop head points well inside the face, as web/body.js does.
-const skin = [];
-for (let at = 0; at < bin.length; at += 10) {
-  const [x, y, z] = [0, 2, 4].map((k) => bin.readInt16LE(at + k) / 16000);
-  const reach = Math.hypot(x, z + 0.05);
-  skin.push({ head: bin[at + 9] === 0 && y < 1.7, reach, bin: Math.round(y * 80) * 64 + Math.round(Math.atan2(x, z + 0.05) * 4) });
-}
-const outer = new Map();
-for (const p of skin) if (p.head) outer.set(p.bin, Math.max(outer.get(p.bin) || 0, p.reach));
-for (let at = 0; at < bin.length; at += 10) {
-  const [y, z] = [bin.readInt16LE(at + 2) / 16000, bin.readInt16LE(at + 4) / 16000];
-  const [nx, ny, nz] = [6, 7, 8].map((i) => bin.readInt8(at + i) / 127);
-  const p = skin[at / 10];
-  if (p.head && p.reach < outer.get(p.bin) - 0.024) continue;
+vertex.forEach((v, i) => {
+  const [, y, z] = position.subarray(i * 3, i * 3 + 3);
+  const [nx, ny, nz] = normal.subarray(i * 3, i * 3 + 3);
   // head, neck and chest and shoulder, seen from the side and facing right
-  if (y > 1.38 && bin[at + 9] <= 4 && nx < 0.12) points.push([z, y, -nx, ny, nz]);
-}
+  if (y > 1.38 && mesh.region[v] <= 4 && nx < 0.12) points.push([z, y, -nx, ny, nz]);
+});
 
 function draw(points) {
   const ctx = document.querySelector("canvas").getContext("2d");
