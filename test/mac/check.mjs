@@ -116,8 +116,9 @@ else {
   const base = `http://127.0.0.1:${site.address().port}`;
   const tracker = createTracker({ vault: createVault(dir), configDir: config });
   // nobody touches this machine, so move the mouse or it counts as idle
-  const nudge = () => execFileSync(osascript[0], [...osascript[1], "-e", "ObjC.import('Cocoa'); for (const x of [300, 301]) $.CGEventPost(0, $.CGEventCreateMouseEvent(null, 5, $.CGPointMake(x, 300), 0))"]);
-  const chrome = (...args) => execFileSync("open", ["-na", chromeApp, "--args", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${config}/chrome`, ...args]);
+  const nudge = () => execFileSync(osascript[0], [...osascript[1], "-e", "ObjC.import('Cocoa'); for (const x of [300, 301]) $.CGEventPost(0, $.CGEventCreateMouseEvent(null, 5, $.CGPointMake(x, 300), 0))"], { timeout: 20_000 });
+  const chrome = (...args) => execFileSync("open", ["-na", chromeApp, "--args", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${config}/chrome`, ...args], { timeout: 60_000 });
+  const step = (what) => console.log(`${new Date().toISOString().slice(11, 19)} ${what}`);
   const watch = async (seconds) => {
     for (let i = 0; i < seconds / 5; i++) {
       nudge();
@@ -125,12 +126,16 @@ else {
     }
   };
   try {
+    step("opening Chrome");
     chrome(`${base}/public?token=abc123`);
+    step("Chrome opened");
     await wait(5000);
     tracker.set({ on: true, screenText: true });
     await watch(25);
+    step("opening a private window");
     chrome("--incognito", `${base}/secret`);
     await watch(20);
+    step("reading the log");
     tracker.close();
     const logs = fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith(".md")).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
     console.log(`log:\n${logs}`);
@@ -138,6 +143,13 @@ else {
     assert.doesNotMatch(logs, /heron|secret|abc123/i, "nothing private is logged");
     if (logs.includes(`${base}/public`)) assert.match(logs, /PUFFIN WORDS/, "the text on the page");
     else console.log("SKIPPED: macOS did not allow reading Chrome's address here.");
+  } catch (error) {
+    // printed here, because the clean up below can hang too; the picture shows any dialog in the way
+    console.log("FAILED:", error);
+    const picture = path.join(temp, "nexus-mac.png");
+    execFileSync("screencapture", ["-x", picture], { timeout: 20_000 });
+    console.log("on screen:", execFileSync("swift", [fileURLToPath(new URL("../../mac/read-screen.swift", import.meta.url)), picture], { encoding: "utf8", timeout: 90_000 }));
+    throw error;
   } finally {
     tracker.close();
     site.close();
