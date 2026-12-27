@@ -195,7 +195,7 @@ GET    /api/events                 SSE. event "state": refetch /api/state. event
 import { createBody } from "./body.js";
 const body = await createBody(canvas, { onHover(item | null, {x, y}), onSelect(item | null), onAnchors(anchors) });
 // item: { type: "note" | "raw", path }
-body.setData({ notes, raw });      // animates from the old layout; cheap to call again
+body.setData({ notes, raw }, { pace });  // animates from the old layout; cheap to call again. pace: seconds over which new files set out (1.8)
 body.setFocus(Set<path> | null);   // dims everything else
 body.select(path | null);          // rings the point, draws lines to linked notes, moves the camera near it
 body.view("body" | "head" | "stomach" | "front");

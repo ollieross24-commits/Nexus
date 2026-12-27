@@ -9,6 +9,7 @@ import { createVault } from "../../server/vault.js";
 import { createApp } from "../../server/app.js";
 import { createAI } from "../../server/ai.js";
 import { createChats } from "../../server/chats.js";
+import { createSeals } from "../../server/seals.js";
 
 const name = process.env.BROWSER || "chromium";
 setTimeout(() => { console.log("FAIL the run took over 90 s"); process.exit(1); }, 90_000).unref();
@@ -45,7 +46,11 @@ const tracker = {
 const home = path.join(path.dirname(dir), "home");
 fs.mkdirSync(home);
 const chats = createChats({ vault, home, configDir: path.join(home, ".nexus") });
-server = createApp({ vault, ai, tracker, chats, port: 0 });
+// The public timestamp stays off, and a request to a calendar would fail the run.
+let calls = 0;
+const fetch = async () => { calls++; throw new Error("the smoke run has no calendars"); };
+const seals = createSeals({ vault, configDir: path.join(home, ".nexus"), fetch, onChange: () => server.broadcast("state", {}) });
+server = createApp({ vault, ai, tracker, chats, seals, port: 0 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 vault.watch();
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -404,6 +409,59 @@ await flow("activity tab turns recording on and off", async () => {
   await page.locator("#rec-btn").waitFor({ state: "hidden" });
 });
 
+await flow("growth goes back to the first file, plays and gives all back", async () => {
+  const total = vault.state().notes.length + vault.state().raw.filter((r) => !r.note).length;
+  const counted = () => page.locator(".callout .count").evaluateAll((all) => all.reduce((n, el) => n + +el.textContent, 0));
+  const text = () => page.getAttribute("#growth-bar input", "aria-valuetext");
+  await page.click("#growth");
+  await until("focus in the bar", () => page.evaluate(() => !!document.activeElement.closest("#growth-bar")));
+  const whole = await text();
+  const slider = page.getByRole("slider", { name: "Point in time" });
+  await slider.press("Home");
+  await until("one file", async () => / 1 file$/.test(await text()));
+  if (!noWebGL) await until("one dot counted", async () => (await counted()) === 1);
+  await page.click('#growth-bar button:has-text("Play")');
+  await until("it to move on", async () => !/ 1 file$/.test(await text()));
+  await page.click('#growth-bar button:has-text("Pause")');
+  // a state event must not bring the body back to the present
+  const held = await text();
+  fs.writeFileSync(path.join(dir, "Grown while open.md"), "New.\n");
+  await until("the new file", () => vault.state().notes.some((n) => n.path === "Grown while open.md"));
+  await new Promise((done) => setTimeout(done, 500));
+  assert.equal((await text()).replace(/.*, /, ""), held.replace(/.*, /, ""));
+  await page.keyboard.press("Escape");
+  await page.locator("#growth-bar").waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => document.activeElement.id), "growth");
+  if (!noWebGL) await until("all dots back", async () => (await counted()) >= total);
+  await page.click("#growth");
+  assert.notEqual(await text(), whole);
+  await page.click('#growth-bar [aria-label="Close growth"]');
+  // the command plays at once
+  await page.keyboard.press("Control+k");
+  await page.fill(".palette input", "watch it grow");
+  await page.press(".palette input", "Enter");
+  await page.locator('#growth-bar button:has-text("Pause")').waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#growth-bar").waitFor({ state: "hidden" });
+});
+
+await flow("seal, see the note sealed and check the seals", async () => {
+  await open("Weekly rhythm.md");
+  await page.locator("#sealed", { hasText: "Not yet" }).waitFor();
+  await page.click("#sealed");
+  await page.click('dialog button:has-text("Seal now")');
+  await page.locator("dialog [role=status]", { hasText: "Sealed." }).waitFor();
+  await page.click('dialog button:has-text("Check all seals")');
+  await page.locator("dialog [role=status]", { hasText: /The seal is intact\. It covers \d+ texts\./ }).waitFor();
+  assert.equal(await page.getByRole("switch", { name: "Public timestamp" }).isChecked(), false);
+  await page.click('dialog button:has-text("Close")');
+  await page.locator("#sealed", { hasText: /\d{4}/ }).waitFor();
+  await page.click('[aria-label="Note actions"]');
+  assert.equal(await page.locator('.menu button:has-text("Save proof")').count(), 0);
+  await page.keyboard.press("Escape");
+  assert.equal(calls, 0, "a calendar was asked while the public timestamp is off");
+});
+
 await flow("phone width sheets", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base);
@@ -431,6 +489,7 @@ await flow("no console errors during the run", async () => {
 console.log(failed ? `${failed} flow(s) failed in ${name}` : `all flows passed in ${name}`);
 await browser.close();
 chats.close();
+seals.close();
 vault.close();
 server.close();
 server.closeAllConnections();

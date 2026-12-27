@@ -68,6 +68,7 @@ test("scan resolves links, prefers the same folder, skips hidden and outside sym
 
 test("non-UTF-8 notes are never rewritten", (t) => {
   const dir = tempDir(t, { "latin.md": Buffer.from([0x63, 0x61, 0x66, 0xe9]) });
+  assert.equal(createVault(dir).get("latin.md").readonly, true);
   const vault = createVault(dir);
   assert.throws(() => vault.patch("latin.md", { importance: 4 }), /UTF-8/);
 });

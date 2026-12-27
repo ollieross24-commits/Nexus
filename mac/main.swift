@@ -83,7 +83,7 @@ let pageColor = NSColor(srgbRed: 8 / 255, green: 9 / 255, blue: 10 / 255, alpha:
     return panel.runModal() == .OK ? panel.url?.path : nil
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     var window: NSWindow!
     var webView: WKWebView!
     var environment: [String: String]?
@@ -312,12 +312,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     // Only the server's own pages load in the window. Links go to the default browser.
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else { return .cancel }
+        if scheme == "blob" && navigationAction.shouldPerformDownload { return .download } // Save proof
         let newWindow = navigationAction.targetFrame == nil
         if !newWindow && (scheme == "about" || (scheme == "http" && url.host == "localhost" && url.port == port)) {
             return .allow
         }
         if ["http", "https", "mailto"].contains(scheme) { NSWorkspace.shared.open(url) }
         return .cancel
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedFilename
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        try? FileManager.default.removeItem(at: url) // the panel has asked; a download never overwrites
+        return url
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

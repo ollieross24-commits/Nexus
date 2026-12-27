@@ -332,7 +332,7 @@ export function createVault(rootDir, { keepTmp = false } = {}) {
 
   function get(rel) {
     const entry = need(notes, rel, "note");
-    return { ...derive().notes.get(rel), text: entry.text, body: parseNote(entry.text).body, version: versionOf(entry.text) };
+    return { ...derive().notes.get(rel), text: entry.text, readonly: entry.readonly, body: parseNote(entry.text).body, version: versionOf(entry.text) };
   }
 
   function cleanFolder(folder) {
