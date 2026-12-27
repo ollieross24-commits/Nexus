@@ -11,8 +11,8 @@ jobs:
       - run: |
           sw_vers; dmg=~/Downloads/Nexus.dmg; app=/Applications/Nexus.app
           curl -fsSL -o $dmg https://github.com/ollieross24-commits/nexus/releases/download/v0.1.0/Nexus.dmg
-          swiftc mac/read-screen.swift -o /tmp/read
-          see() { sleep 14; screencapture -x /tmp/s.png; echo "=== $1"; /tmp/read /tmp/s.png 2>/dev/null | grep -vxE "Finder|File|Edit|View|Go|Window|Help"; pgrep -x Nexus >/dev/null && echo RUNNING; pkill -9 -x Nexus; pkill -9 -x Tiny; killall CoreServicesUIAgent; sleep 2; }
+          swiftc mac/read-screen.swift -o /tmp/read; spctl --status; sudo spctl --global-enable; spctl --status; mkdir -p shots
+          see() { sleep 14; screencapture -x /tmp/s.png; n=$((n+1)); cp /tmp/s.png shots/$n.png; echo "=== $1"; /tmp/read /tmp/s.png | grep -vxE "Finder|File|Edit|View|Go|Window|Help"; pgrep -x Nexus >/dev/null && echo PROCESS; pgrep -f app/server/index.js >/dev/null && echo SERVER_UP; log show --last 16s --style compact --predicate 'process == "syspolicyd" OR eventMessage CONTAINS "Gatekeeper"' | grep -iE "reject|terminat|damaged|prompt|denied|assess" | cut -c1-260 | tail -8; pkill -9 -x Nexus; pkill -9 -x Tiny; killall CoreServicesUIAgent; sleep 2; }
           mark() { xattr -r -w com.apple.quarantine "$1;$(printf %x $(date +%s));Safari;" "$2"; }
           mkdir /tmp/m; hdiutil attach $dmg -nobrowse -quiet -mountpoint /tmp/m
           fresh() { rm -rf $app; ditto /tmp/m/Nexus.app $app; }
@@ -31,3 +31,6 @@ jobs:
           hdiutil detach /Volumes/Nexus -quiet
           sed -n '/^curl .*Nexus\.dmg/,/^```/p' README.md | sed '/^```/d' > /tmp/i.sh; bash -e /tmp/i.sh; echo "install lines exit $?"; xattr -l $app; open $app & see "installed with the README lines"
         shell: bash {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }
