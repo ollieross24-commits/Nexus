@@ -187,19 +187,24 @@ function properties(n) {
     oninput: () => { words.textContent = where(n, +slider.value); num.textContent = slider.value; },
     onchange: () => patch({ importance: +slider.value }),
   });
-  const num = h("span.count", {}, String(n.importance));
-  return h("div.props", {},
-    h("div.chips", {}, n.tags.map((t) => h("span.tag", {}, t, iconBtn("x", `Remove tag ${t}`, () => patch({ tags: n.tags.filter((o) => o !== t) })))), tagInput),
-    h("div.importance", {},
-      h("div.row.between", {}, h("span", {}, "Importance ", num), n.pinned && h("button.link", { "data-f": "auto", onclick: () => patch({ importance: null }) }, "Automatic")),
+  const num = h("span.figure", {}, String(n.importance));
+  const prop = (name, ...value) => [h("dt", {}, name), h("dd", {}, ...value)];
+  return h("dl.props", {},
+    prop("Folder", n.folder || "No folder"),
+    prop("Tags", h("div.chips", {}, n.tags.map((t) => h("span.tag", {}, t, iconBtn("x", `Remove tag ${t}`, () => patch({ tags: n.tags.filter((o) => o !== t) })))), tagInput)),
+    prop("Importance", h("div.importance", {},
+      h("div.head", {}, num, n.pinned && h("button.link", { "data-f": "auto", onclick: () => patch({ importance: null }) }, "Automatic")),
       slider,
-      words));
+      words)),
+    n.source && prop("Source", h("a", { href: rawUrl(n.source), target: "_blank", rel: "noopener noreferrer" }, n.source)),
+    n.backlinks.length > 0 && prop("Linked from", h("ul", {}, n.backlinks.map((p) => h("li", {}, noteLink(p))))));
 }
+const noteLink = (p) => h("button.link", { onclick: () => emit("open", p) }, store.byPath.get(p)?.title || p);
 
 function linkList(title, paths) {
   if (!paths.length) return null;
   return h("section.links", {}, h("h3", {}, title, h("span.count", {}, String(paths.length))),
-    h("ul", {}, paths.map((p) => h("li", {}, h("button.link", { onclick: () => emit("open", p) }, store.byPath.get(p)?.title || p)))));
+    h("ul", {}, paths.map((p) => h("li", {}, noteLink(p)))));
 }
 
 function render() {
@@ -266,10 +271,8 @@ function render() {
   } else {
     content = [
       title,
-      n.source && h("p.source", {}, "From ", h("a", { href: rawUrl(n.source), target: "_blank", rel: "noopener noreferrer" }, n.source)),
       properties(n),
       h("article.md", {}, renderMarkdown(n)),
-      linkList("Backlinks", n.backlinks),
       linkList("Links", n.links),
     ];
   }

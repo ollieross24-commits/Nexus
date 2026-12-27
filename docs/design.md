@@ -4,7 +4,7 @@ Nexus shows a folder of markdown files as a human body. It runs on your own comp
 
 ## What goes where
 
-Every dot on screen is exactly one file. Skin, brain, brainstem and stomach are drawn as faint contour surfaces, never as dots.
+Every dot on screen is exactly one file. Skin, brain, brainstem and stomach are drawn as solid surfaces, never as dots.
 
 - **Importance** is a number from 0 to 100, kept in a note's frontmatter as `importance`. A note without one gets an automatic score of at most 89, so a hand-set 100 outranks every automatic one.
 - **Rank** orders all notes by importance, highest first, ties by path. The rank alone decides the place.
@@ -201,7 +201,6 @@ body.select(path | null);          // rings the point, draws lines to linked not
 body.view("body" | "head" | "stomach" | "front");
 body.setTheme("dark" | "light");
 body.setAutoTurn(boolean);
-body.colorOf(note) -> "#rrggbb"    // colour of the note's top folder, for legends and lists
 body.pathsIn(anchorId) -> [path]   // notes near a callout
 body.dispose();
 ```
@@ -212,9 +211,13 @@ body.dispose();
 ## Look
 
 - **Product.** A private place for markdown and raw files, for someone who hoards notes and wants to see them.
-- **Character.** Anatomical, exact, a little uncanny.
-- **World.** A plate in an anatomy atlas: a thin pencil contour, stippled with the files.
-- **Moments.** The body itself. Nothing else on the page is colourful.
-- **Signature.** Thin leader lines with small serif captions, as on an atlas plate.
+- **Character.** Precise, quiet, luxurious.
+- **World.** A museum piece in a dark room: smoked glass, polished metal, one soft light.
+- **Moments.** The body itself. Everything around it is quiet.
+- **Signature.** Hairline callouts with a part's name and its count.
 
-Dark theme is the default, ivory contour on neutral graphite. The light theme is ink on bone paper. Surfaces are nearly clear face on and end in a fine line at the silhouette, with only the nearest surface of each layer showing. Dots carry the picture: folder colours, large when files are few, small and separate at thousands, faint on the far side. Newsreader sets captions and note titles, Instrument Sans sets the interface. One vermilion accent marks selection and the brainstem. No glow, no gradients, no emoji.
+The skin is smoked glass and the brain is dark platinum. Every file is one small platinum bead, the same colour for all; raw items are open rings. Champagne marks what is chosen, found or lit, and nothing else. Choosing a folder in the Folders view lights its files on the body.
+
+The dark theme is the default. In both themes the sidebar, the body and its controls share one page colour, and only an open note sits on its own sheet. Mona Sans sets everything, wide and light at large sizes. No other hues, no glow, no emoji.
+
+The Mac window hides its title bar and sets the class `mac` on `<html>`, so the page can leave room for the window buttons.

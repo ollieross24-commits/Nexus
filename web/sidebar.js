@@ -1,5 +1,5 @@
-import { store, on, emit, api, pref, topFolder } from "./core.js";
-import { $, h, iconBtn, virtualList, fail } from "./ui.js";
+import { store, on, emit, api, pref } from "./core.js";
+import { $, h, virtualList, fail } from "./ui.js";
 import { rank } from "./fuzzy.js";
 
 const REGIONS = [["brain", "Brain"], ["brainstem", "Brainstem"], ["body", "Body"]];
@@ -36,17 +36,22 @@ export function setMode(mode) {
 }
 
 const noteRow = (n, level, extra) => ({ key: n.path, label: n.title, level, run: () => emit("open", n.path), ...extra });
-const groupRow = (key, label, count, level = 0) => {
+// Activating a group opens or closes it, unless it has a job of its own; then the arrow and arrow keys do.
+const groupRow = (key, label, count, level = 0, run) => {
   const expanded = !closed.has(key);
-  return {
-    key, label, level, expanded, meta: count,
-    run() {
-      expanded ? closed.add(key) : closed.delete(key);
-      pref("closed", JSON.stringify([...closed]));
-      render();
-    },
+  const toggle = () => {
+    expanded ? closed.add(key) : closed.delete(key);
+    pref("closed", JSON.stringify([...closed]));
+    render();
   };
+  return { key, label, level, expanded, meta: count, toggle, run: run || toggle };
 };
+// Choosing a folder's name lights its files on the body. The list keeps every folder, to choose the next.
+function lightFolder(path) {
+  closed.delete("f:" + path);
+  const paths = new Set(store.state.notes.filter((n) => n.folder === path || n.folder.startsWith(path + "/")).map((n) => n.path));
+  setFilter({ key: "f:" + path, label: path, paths, keepList: true });
+}
 const byWeight = (a, b) => b.importance - a.importance || a.title.localeCompare(b.title);
 
 function regionRows(notes) {
@@ -71,7 +76,9 @@ function folderRows(notes) {
   const out = [];
   (function walk(node, prefix, level) {
     for (const [name, child] of [...node.dirs].sort((a, b) => a[0].localeCompare(b[0]))) {
-      const head = groupRow("f:" + prefix + name, name, child.count, level);
+      const path = prefix + name;
+      const head = groupRow("f:" + path, name, child.count, level, () => lightFolder(path));
+      head.lit = filter?.key === head.key;
       out.push(head);
       if (head.expanded) walk(child, prefix + name + "/", level + 1);
     }
@@ -92,34 +99,21 @@ function searchRows(query, notes) {
 
 function chips() {
   const tags = new Map();
-  const tops = new Map();
-  for (const n of store.state.notes) {
-    for (const t of n.tags) tags.set(t, (tags.get(t) || 0) + 1);
-    tops.set(topFolder(n.path), (tops.get(topFolder(n.path)) || 0) + 1);
-  }
-  const chip = (key, label, count, match, dot) => h("button.chip", {
-    type: "button", "aria-pressed": String(filter?.key === key),
-    onclick: () => setFilter({ key, label, paths: new Set(store.state.notes.filter(match).map((n) => n.path)) }),
-  }, dot, label, h("span.count", {}, String(count)));
+  for (const n of store.state.notes) for (const t of n.tags) tags.set(t, (tags.get(t) || 0) + 1);
+  const chip = ([t, count]) => h("button.chip", {
+    type: "button", "aria-pressed": String(filter?.key === "t:" + t),
+    onclick: () => setFilter({ key: "t:" + t, label: t, paths: new Set(store.state.notes.filter((n) => n.tags.includes(t)).map((n) => n.path)) }),
+  }, t, h("span.count", {}, String(count)));
 
-  $("#tags").replaceChildren(...[...tags].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 100)
-    .map(([t, c]) => chip("t:" + t, t, c, (n) => n.tags.includes(t))));
+  $("#tags").replaceChildren(...[...tags].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 100).map(chip));
   $("#tags-box").hidden = !tags.size;
-
-  $("#legend").replaceChildren(...[...tops].sort((a, b) => b[1] - a[1]).map(([folder, c]) => {
-    const dot = h("span.dot");
-    const sample = store.state.notes.find((n) => topFolder(n.path) === folder);
-    if (store.body) dot.style.background = store.body.colorOf(sample);
-    return chip("c:" + folder, folder || "No folder", c, (n) => topFolder(n.path) === folder, store.body && dot);
-  }));
-  $("#colors-box").hidden = tops.size < 2;
 }
 
 export function render() {
   const query = searchInput().value.trim();
   let notes = store.state.notes;
   // A filter made from notes that have since changed keeps its path set until cleared.
-  if (filter) notes = notes.filter((n) => filter.paths.has(n.path));
+  if (filter && (query || !filter.keepList || view !== "folders")) notes = notes.filter((n) => filter.paths.has(n.path));
   const selected = store.openPath;
   if (query) list.set(searchRows(query, notes), { height: 48, selected });
   else list.set(view === "folders" ? folderRows(notes) : regionRows(notes), { selected });
@@ -128,6 +122,11 @@ export function render() {
   $("#filter").hidden = !filter;
   $("#filter-label").textContent = filter?.label || "";
   chips();
+  for (const el of document.querySelectorAll("[data-part]")) {
+    const on = filter?.key === "g:" + el.dataset.part;
+    el.classList.toggle("on", on);
+    if (el.tagName === "BUTTON") el.setAttribute("aria-pressed", String(on));
+  }
   // The sources of an answer stay lit until the panel closes; a filter or search takes over meanwhile.
   store.body?.setFocus(filter ? filter.paths : query ? new Set(searchRows(query, notes).map((r) => r.key)) : store.askFocus ?? null);
 }
