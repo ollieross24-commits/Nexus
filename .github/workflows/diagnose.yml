@@ -1,0 +1,34 @@
+name: diagnose
+on: { push: { branches: ["claude/project-thread-tx1ukd"] } }
+permissions: { contents: read }
+jobs:
+  gatekeeper:
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel, macos-26] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - run: |
+          set -x
+          sw_vers; uname -m; spctl --status; sudo spctl --global-enable; sudo spctl --master-enable; spctl --status
+          curl -fsSL -o ~/Downloads/Nexus.dmg https://github.com/ollieross24-commits/nexus/releases/download/v0.1.0/Nexus.dmg
+          cd ~/Downloads; shasum -a 256 Nexus.dmg
+          q="0083;$(printf %x $(date +%s));Safari;$(uuidgen)"
+          xattr -w com.apple.quarantine "$q" Nexus.dmg
+          spctl -a -vvv -t open --context context:primary-signature Nexus.dmg || true
+          hdiutil verify Nexus.dmg | tail -2
+          mkdir /tmp/m; hdiutil attach Nexus.dmg -nobrowse -mountpoint /tmp/m
+          ls -la@ /tmp/m
+          codesign -dvvv /tmp/m/Nexus.app; codesign --verify --deep --strict --verbose=4 /tmp/m/Nexus.app 2>&1 | tail -5
+          cp -R /tmp/m/Nexus.app /Applications/
+          xattr -r -w com.apple.quarantine "$q" /Applications/Nexus.app
+          spctl -a -vvv -t exec /Applications/Nexus.app || true
+          syspolicy_check distribution /Applications/Nexus.app || true
+          find /Applications/Nexus.app -type l | head -40
+          (open /Applications/Nexus.app || true) & sleep 25
+          screencapture -x ~/shot.png
+          log show --last 2m --predicate 'process == "syspolicyd" OR process == "CoreServicesUIAgent" OR process == "XProtectService"' --style compact 2>/dev/null | grep -iE "nexus|gatekeeper|damag|assess|GK|error|reject" | cut -c1-400 | tail -60
+          pgrep -lf Nexus || true
+      - uses: actions/checkout@v4
+        if: always()
+      - run: swift mac/read-screen.swift ~/shot.png
+        if: always()
