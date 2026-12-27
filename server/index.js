@@ -11,6 +11,7 @@ import { createAI } from "./ai.js";
 import { createAccess } from "./access.js";
 import { createTracker } from "./tracker.js";
 import { createChats } from "./chats.js";
+import { createSeals } from "./seals.js";
 import { serveAssistants } from "./mcp.js";
 
 const HELP = `nexus [folder] [options]
@@ -77,7 +78,8 @@ function serve() {
   const ai = createAI({ vault, access, emit: (event, data) => server.broadcast(event, data) });
   const tracker = createTracker({ vault, onChange: () => server.broadcast("state", {}) });
   const chats = createChats({ vault, onChange: () => server.broadcast("state", {}) });
-  server = createApp({ vault, ai, access, tracker, chats, port: first });
+  const seals = createSeals({ vault, onChange: () => server.broadcast("state", {}) });
+  server = createApp({ vault, ai, access, tracker, chats, seals, port: first });
   process.on("exit", () => tracker.close());
 
   function listen(port) {
@@ -94,6 +96,7 @@ function serve() {
     vault.watch();
     tracker.start();
     chats.start();
+    seals.start();
     const { on, supported } = tracker.state();
     if (on && supported) console.log("The activity log is on, so this computer is being recorded. Stop it in Nexus or in the menu bar.");
     if (!values.open) return;
@@ -108,6 +111,7 @@ function serve() {
     process.once(signal, () => {
       tracker.close();
       chats.close();
+      seals.close();
       ai.cancel();
       vault.close();
       server.close(() => process.exit(0));

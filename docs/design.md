@@ -76,7 +76,7 @@ A seal says: these exact files existed at this time. It is made from fingerprint
 
 - **When:** a minute after the first unsealed change, then at most once an hour while Nexus runs, and on request. It covers every note and every file in `.nexus/history/` whose fingerprint is not in an earlier seal. The activity log is left out, so that erasing it leaves nothing behind.
 - **Where:** `.nexus/seals/<stamp>.json`: `{ at, previous, items: [{ path, hash, nonce }], root, stamps: [{ calendar, proof, block }] }`. `previous` is the root of the seal before, so a changed or missing seal shows. Seals are never rewritten, except to fill in `stamps`.
-- **Root:** each leaf is `sha256(hash + nonce)`, with a random 16-byte nonce, so that the proof of one note tells nothing about the others. The previous root is the first leaf. Pairs are joined as `sha256(left + right)`, and an odd one moves up as it is.
+- **Root:** each leaf is `sha256(hash + nonce)`, with a random 16-byte nonce, so that the proof of one note tells nothing about the others. The first leaf is `sha256(JSON.stringify([at, previous, paths]))`, so the time and the names are sealed too. Pairs are joined as `sha256(left + right)`, and an odd one moves up as it is.
 - **Public timestamp:** off until the user turns it on, since it is the one thing Nexus sends by itself. It sends `sha256(root + nonce)`, 32 bytes that say nothing about the notes, to the public OpenTimestamps calendars, which put it in the Bitcoin chain within hours or a day. Seals wait and are sent again when there was no network. The setting is per computer, in `~/.nexus/seals.json`.
 - **Proof of a note:** the note and a standard `.ots` file, which anyone can check with OpenTimestamps' own tools and without Nexus. Nexus reads the block number out of a proof but does not check it against the Bitcoin chain, and says so.
 - **Checking:** the whole chain is recomputed on request. A sealed text that is neither the note nor one of its older versions any more is counted, not called tampering: files can be edited outside Nexus.
@@ -171,7 +171,7 @@ PUT    /api/seals                  { public } -> same as GET
 POST   /api/seals                  {} seals now -> same as GET
 GET    /api/seals/check            { ok, seals, files, changed, problem }   problem: a sentence, when the chain is broken
 GET    /api/seals/note?path=       { at, block, waiting } of the note as it is now, or { at: null }
-GET    /api/seals/proof?path=      the .ots file; 409 while the note as it is now has no public timestamp
+GET    /api/seals/proof?path=      the .ots file, also while it waits for Bitcoin; 409 when no calendar has the note as it is now
 PUT    /api/tracker                { on?, screenText?, safariPages?, ignore?: [string] } -> Tracker. 422 when this computer is not supported
 POST   /api/tracker/permission     {} opens the Screen Recording page of System Settings
 DELETE /api/tracker/log            {} deletes the whole log for good, also its copies in .nexus/trash and .nexus/history

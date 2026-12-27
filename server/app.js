@@ -65,7 +65,7 @@ const quote = (word) =>
     ? (/^[\w@%+=:,./\\-]+$/.test(word) ? word : `"${word}"`)
     : (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
 
-export function createApp({ vault, ai, access = ai.access, tracker, chats, port }) {
+export function createApp({ vault, ai, access = ai.access, tracker, chats, seals, port }) {
   const vendor = vendorFiles();
   const clients = new Set();
   let index = null;
@@ -164,7 +164,30 @@ export function createApp({ vault, ai, access = ai.access, tracker, chats, port 
     return chats;
   };
 
+  const sealer = () => {
+    if (!seals) throw fail(422, "Seals are not available here.");
+    return seals;
+  };
+
+  function proof(res, query) {
+    const rel = query.get("path");
+    const bytes = sealer().proof(rel);
+    // RFC 5987: what encodeURIComponent leaves alone and must not stay
+    const name = encodeURIComponent(`${path.posix.basename(rel)}.ots`).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+    res.writeHead(200, {
+      "content-type": "application/vnd.opentimestamps.ots",
+      "content-disposition": `attachment; filename="proof.ots"; filename*=UTF-8''${name}`,
+      "content-length": bytes.length,
+      "cache-control": "no-store",
+    }).end(bytes);
+  }
+
   const routes = {
+    "GET /api/seals": () => sealer().state(),
+    "PUT /api/seals": ({ body }) => sealer().set(body),
+    "POST /api/seals": () => sealer().run(),
+    "GET /api/seals/check": () => sealer().check(),
+    "GET /api/seals/note": ({ query }) => sealer().note(query.get("path")),
     "GET /api/history": ({ query }) => vault.versions(query.get("path")),
     "GET /api/history/version": ({ query }) => vault.version(query.get("path"), query.get("id")),
     "GET /api/chats": () => reader().state(),
@@ -306,6 +329,7 @@ export function createApp({ vault, ai, access = ai.access, tracker, chats, port 
     if (pathname.startsWith("/api/")) {
       if (pathname === "/api/events" && req.method === "GET") return events(req, res);
       if (pathname === "/api/ask" && req.method === "POST") return answer(req, res);
+      if (pathname === "/api/seals/proof" && req.method === "GET") return proof(res, query);
       const route = routes[`${req.method} ${pathname}`];
       if (!route) throw fail(404, "Not found.");
       const body = req.method === "GET" || req.method === "DELETE" || pathname === "/api/raw" || pathname === "/api/chats/import" ? {} : await readJSON(req);
