@@ -137,9 +137,11 @@ export function createApp({ vault, ai, port }) {
     }
   }
 
-  const list = (body, kind, check) => {
-    if (!Array.isArray(body.paths) || !body.paths.length || body.paths.length > 5000) throw fail(400, "Choose at least one file.");
-    for (const p of body.paths) check(p);
+  const list = (body, kind, items) => {
+    if (!Array.isArray(body.paths) || !body.paths.length) throw fail(400, "Choose at least one file.");
+    vault.scan(); // once here, not once per path: a scan of a big vault takes a while
+    const known = new Set(vault.state()[items].map((item) => item.path));
+    if (!body.paths.every((p) => known.has(p))) throw fail(404, "That file is not in the folder any more.");
     return { jobs: ai.enqueue(kind, body.paths) };
   };
 
@@ -181,8 +183,8 @@ export function createApp({ vault, ai, port }) {
       return [201, vault.addRaw(name, Buffer.from(body.text))];
     },
     "DELETE /api/raw": ({ query }) => ({ trash: vault.trash(query.get("path"), "raw") }),
-    "POST /api/digest": ({ body }) => list(body, "digest", (p) => vault.raw(p)),
-    "POST /api/organize": ({ body }) => list(body, body.rewrite === true ? "rewrite" : "sort", (p) => vault.get(p)),
+    "POST /api/digest": ({ body }) => list(body, "digest", "raw"),
+    "POST /api/organize": ({ body }) => list(body, body.rewrite === true ? "rewrite" : "sort", "notes"),
     "POST /api/jobs/cancel": () => (ai.cancel(), {}),
   };
 
