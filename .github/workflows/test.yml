@@ -36,7 +36,7 @@ jobs:
       - run: npm run test:ui
         env: { BROWSER: "${{ matrix.browser }}" }
   mac-tracker:
-    runs-on: macos-latest
+    runs-on: macos-15-intel # its own pool: the arm64 one had no machine free, twice
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
