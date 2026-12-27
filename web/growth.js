@@ -81,7 +81,7 @@ function build() {
 }
 
 export function openGrowth() {
-  if (!store.body) return;
+  if (!store.body) return toast("The body cannot be shown in this browser");
   if (open) ui.play.focus();
   else show();
 }

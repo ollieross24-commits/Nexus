@@ -412,6 +412,15 @@ await flow("activity tab turns recording on and off", async () => {
 });
 
 await flow("growth goes back to the first file, plays and gives all back", async () => {
+  if (noWebGL) { // no body to grow: the command says so instead of doing nothing
+    assert.equal(await page.isVisible("#growth"), false);
+    await page.keyboard.press("Control+k");
+    await page.fill(".palette input", "watch it grow");
+    await page.press(".palette input", "Enter");
+    await page.getByText("The body cannot be shown in this browser").waitFor();
+    assert.equal(await page.locator("#growth-bar").count(), 0);
+    return;
+  }
   const total = vault.state().notes.length + vault.state().raw.filter((r) => !r.note).length;
   const counted = () => page.locator(".callout .count").evaluateAll((all) => all.reduce((n, el) => n + +el.textContent, 0));
   const text = () => page.getAttribute("#growth-bar input", "aria-valuetext");
@@ -421,7 +430,7 @@ await flow("growth goes back to the first file, plays and gives all back", async
   const slider = page.getByRole("slider", { name: "Point in time" });
   await slider.press("Home");
   await until("one file", async () => / 1 file$/.test(await text()));
-  if (!noWebGL) await until("one dot counted", async () => (await counted()) === 1);
+  await until("one dot counted", async () => (await counted()) === 1);
   await page.click('#growth-bar button:has-text("Play")');
   await until("it to move on", async () => !/ 1 file$/.test(await text()));
   await page.click('#growth-bar button:has-text("Pause")');
@@ -434,7 +443,7 @@ await flow("growth goes back to the first file, plays and gives all back", async
   await page.keyboard.press("Escape");
   await page.locator("#growth-bar").waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => document.activeElement.id), "growth");
-  if (!noWebGL) await until("all dots back", async () => (await counted()) >= total);
+  await until("all dots back", async () => (await counted()) >= total);
   await page.click("#growth");
   assert.notEqual(await text(), whole);
   await page.click('#growth-bar [aria-label="Close growth"]');
