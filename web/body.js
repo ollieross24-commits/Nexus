@@ -21,7 +21,7 @@ const surfaceVertex = `
   }`;
 
 const surfaceFragment = `
-  uniform vec3 uColor;
+  uniform vec3 uColor, uBg;
   uniform float uDim, uWeight, uFace, uLine, uGroove;
   varying vec3 vNormal, vView; varying float vGroove;
   void main() {
@@ -30,7 +30,12 @@ const surfaceFragment = `
     float edge = (1.0 - smoothstep(0.5, 2.0, f / max(fwidth(f), 1e-4))) * (1.0 - smoothstep(0.12, 0.35, f));
     float soft = pow(1.0 - f, 4.0);
     float a = uFace + uLine * max(edge, 0.55 * soft) + uGroove * vGroove * (0.3 + 0.7 * f);
-    gl_FragColor = vec4(uColor, a * uWeight * uDim);
+    a *= uWeight * uDim;
+    #ifdef SOLID
+      gl_FragColor = vec4(mix(uBg, uColor, min(a, 1.0)), 1.0);
+    #else
+      gl_FragColor = vec4(uColor, a);
+    #endif
   }`;
 
 const nodeVertex = `
@@ -177,7 +182,11 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     .setAttribute("position", new THREE.BufferAttribute(mesh.position, 3))
     .setAttribute("normal", new THREE.BufferAttribute(mesh.normal, 3))
     .setIndex(new THREE.BufferAttribute(mesh.index, 1));
-  surfaces([skinGeo], 0, THREE.FrontSide, [0.012, 0.42, 0]);
+  // First on an empty page, so it can be drawn solid in one pass: page colour with the line mixed in.
+  add(new THREE.Mesh(skinGeo, new THREE.ShaderMaterial({
+    uniforms: { uBg: U.uBg, uColor: U.uColor, uDim: U.uDim, uWeight: U.uWeight, uFace: { value: 0.012 }, uLine: { value: 0.42 }, uGroove: { value: 0 } },
+    vertexShader: surfaceVertex, fragmentShader: surfaceFragment, defines: { SOLID: 1 },
+  })), 0);
   const brain = makeBrain();
   const organs = surfaces([...brain.geometries, makeStomach()], 2, THREE.DoubleSide, [0.01, 0.22, 0.09]);
   // The organs are inside the body: they must not be hidden behind the skin's depth.
@@ -453,8 +462,14 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
   let frameId = 0, last = 0, moved = true, width = 1, height = 1, disposed = false;
   function invalidate() { if (!frameId && !disposed) frameId = requestAnimationFrame(frame); }
 
+  // Without a graphics card a frame can take the whole processor, so there the body stops turning by itself.
+  let slow = false, pace = 16;
   function frame(ms) {
     frameId = 0;
+    if (last && !slow) {
+      pace += (Math.min(200, ms - last) - pace) * 0.05;
+      slow = pace > 45;
+    }
     const now = performance.now() / 1000, dt = last ? Math.min(0.05, (ms - last) / 1000) : 1 / 60;
     last = ms;
     let busy = false;
@@ -475,7 +490,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
       busy = true;
       moved = true;
     } else {
-      controls.autoRotate = autoTurn && !down && !selected && !hovered && !calm.matches;
+      controls.autoRotate = autoTurn && !slow && !down && !selected && !hovered && !calm.matches;
       if (controls.update(dt)) { busy = true; moved = true; }
     }
 
@@ -629,7 +644,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     select,
     view,
     setTheme,
-    setAutoTurn(on) { autoTurn = !!on; invalidate(); },
+    setAutoTurn(on) { autoTurn = !!on; slow = false; pace = 16; invalidate(); },
     colorOf,
     pathsIn: (id) => list.filter((n) => n.part === id).map((n) => n.path),
     dispose() {
