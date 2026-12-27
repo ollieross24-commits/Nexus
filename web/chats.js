@@ -110,5 +110,6 @@ export async function openChats() {
 }
 
 export function initChats() {
-  $("#add-raw").append(h("button.btn", { type: "button", onclick: openChats }, "Bring in chats"));
+  // Safari does not focus a clicked button, and the dialog gives focus back to what had it.
+  $("#add-raw").append(h("button.btn", { type: "button", onclick: (e) => { e.currentTarget.focus(); openChats(); } }, "Bring in chats"));
 }
