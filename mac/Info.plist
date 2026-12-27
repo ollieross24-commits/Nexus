@@ -17,6 +17,7 @@
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSAppTransportSecurity</key>
   <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>NSAppleEventsUsageDescription</key><string>With the activity log on, Nexus reads the address of the page in front.</string>
   <key>NSDocumentsFolderUsageDescription</key><string>Nexus reads and saves the notes in the folder you choose.</string>
   <key>NSDesktopFolderUsageDescription</key><string>Nexus reads and saves the notes in the folder you choose.</string>
   <key>NSDownloadsFolderUsageDescription</key><string>Nexus reads and saves the notes in the folder you choose.</string>
