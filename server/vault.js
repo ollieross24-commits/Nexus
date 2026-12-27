@@ -369,6 +369,8 @@ export function createVault(rootDir) {
       changes.tags = tags.length ? tags : null;
     }
     if (title !== undefined) changes.title = String(title ?? "").trim() || null;
+    // A title in frontmatter wins over the file name, so a rename has to change it too.
+    else if (name !== undefined && parseNote(note.text).meta.title != null) changes.title = String(name).replace(/\.md$/i, "").trim() || null;
 
     // Work out the destination first so a refused move changes nothing.
     const dir = folder === undefined ? posix.dirname(rel).replace(/^\.$/, "") : cleanFolder(folder);

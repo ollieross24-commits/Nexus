@@ -96,3 +96,9 @@ test("html becomes text and odd files are refused", async (t) => {
   await assert.rejects(extract({ path: path.join(dir, "big.txt"), kind: "text" }), /600,000/);
   await assert.rejects(extract({ path: path.join(dir, "bad.url"), kind: "link", url: "file:///etc/passwd" }), /http/);
 });
+
+test("a rename also changes a title kept in frontmatter", (t) => {
+  const vault = createVault(tempDir(t, { "Old.md": "---\ntitle: Old\n---\nx", "Plain.md": "y" }));
+  assert.equal(vault.get(vault.patch("Old.md", { name: "New" })).title, "New");
+  assert.equal(vault.get(vault.patch("Plain.md", { name: "Bare" })).text, "y");
+});
