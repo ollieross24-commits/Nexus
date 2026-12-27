@@ -470,8 +470,11 @@ export function createVault(rootDir) {
         return found > 0;
       });
       if (!all) continue;
-      const at = note.lower.indexOf(terms[0]);
-      const snippet = at < 0 ? note.excerpt : note.text.slice(Math.max(0, at - 60), at + 100).replace(/\s+/g, " ").trim();
+      const start = note.text.length - parseNote(note.text).body.length;
+      const at = note.lower.indexOf(terms[0], start);
+      const from = Math.max(start, at - 40);
+      const cut = note.text.slice(from, at + 120).replace(/\s+/g, " ").trim();
+      const snippet = at < 0 ? note.excerpt : from > start ? cut.replace(/^\S+ /, "\u2026") : cut;
       hits.push({ path: note.path, snippet, score });
     }
     return hits

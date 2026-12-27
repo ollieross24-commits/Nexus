@@ -52,7 +52,7 @@ let folder = path.resolve(positionals[0] ?? ".");
 if (values.demo) {
   const demo = path.join(here, "..", "examples", "vault");
   if (!fs.existsSync(demo)) die("The example vault is missing from this install.");
-  folder = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-demo-"));
+  folder = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-")), "Demo vault");
   fs.cpSync(demo, folder, { recursive: true });
 }
 if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) die(`There is no folder at ${folder}`);

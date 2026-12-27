@@ -99,6 +99,7 @@ body.view("body" | "head" | "stomach" | "front");
 body.setTheme("dark" | "light");
 body.setAutoTurn(boolean);
 body.colorOf(note) -> "#rrggbb"    // colour of the note's top folder, for legends and lists
+body.pathsIn(anchorId) -> [path]   // notes near a callout
 body.dispose();
 ```
 

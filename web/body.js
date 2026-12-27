@@ -130,13 +130,6 @@ const ANCHORS = [ // id, point, outward direction (null: inside the body)
 const PART_OF_REGION = ["neck", "neck", "chest", "abdomen", "arms", "arms", "arms", "abdomen", "legs", "legs", "feet"];
 
 const topFolder = (note) => (note.folder || "").split("/")[0];
-// hashUnit barely moves when only the last character changes, so scramble it before using it for placement
-const spread = (s) => {
-  let h = (hashUnit(s) * 4294967296) | 0;
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) {
@@ -310,13 +303,13 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     });
 
     const cortex = next.filter((n) => n.region === "brain")
-      .sort((a, b) => topFolder(a.item).localeCompare(topFolder(b.item)) || spread(a.path) - spread(b.path));
+      .sort((a, b) => topFolder(a.item).localeCompare(topFolder(b.item)) || hashUnit(a.path) - hashUnit(b.path));
     cortex.forEach((node, i) => {
       const step = brain.sites.length / cortex.length;
       let at = Math.floor((i + 0.5) * step), site = brain.sites[at];
       // sites within a run are unordered across the slice, so jump by hash and keep clear of neighbours
       for (let k = 0; k < 24; k++) {
-        const s = brain.sites[Math.min(brain.sites.length - 1, Math.floor((i + spread(node.path + k)) * step))];
+        const s = brain.sites[Math.min(brain.sites.length - 1, Math.floor((i + hashUnit(node.path + k)) * step))];
         site = s;
         if (free(s.p[0], s.p[1], s.p[2], k < 16 ? 0.011 : 0.005)) break;
       }
@@ -334,7 +327,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
       const rank = slots.get(node.path) * (M - 1);
       let i, p;
       for (let k = 0; k < 20; k++) {
-        const at = Math.round(rank + (spread(node.path + "#" + k) - 0.5) * window);
+        const at = Math.round(rank + (hashUnit(node.path + "#" + k) - 0.5) * window);
         i = byHeight[Math.abs(at) < M ? Math.abs(at) : 2 * (M - 1) - at];
         p = [skinPos[i * 3] - skinNor[i * 3] * 0.008, skinPos[i * 3 + 1] - skinNor[i * 3 + 1] * 0.008, skinPos[i * 3 + 2] - skinNor[i * 3 + 2] * 0.008];
         if (free(p[0], p[1], p[2], k < 10 ? 0.022 : k < 16 ? 0.012 : 0.005)) break;
@@ -348,7 +341,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     const raw = next.filter((n) => n.raw);
     const min = Math.min(0.02, 0.085 / Math.cbrt(raw.length || 1));
     for (const node of raw) {
-      const random = rng((spread(node.path) * 4294967296) | 0);
+      const random = rng((hashUnit(node.path) * 4294967296) | 0);
       let p;
       for (let k = 0; k < 20; k++) {
         const t = 0.08 + random() * 0.84, r = stomachRadius(t) * 0.82 * Math.sqrt(random()), a = random() * Math.PI * 2;
@@ -671,6 +664,7 @@ export async function createBody(canvas, { onHover, onSelect, onAnchors } = {}) 
     setTheme,
     setAutoTurn(on) { autoTurn = !!on; invalidate(); },
     colorOf,
+    pathsIn: (id) => list.filter((n) => n.part === id).map((n) => n.path),
     dispose() {
       disposed = true;
       cancelAnimationFrame(frameId);
